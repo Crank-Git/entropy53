@@ -358,7 +358,8 @@ A gateway MUST clear the AA bit on every other response.
 These are the REFUSED responses, the FORMERR and NOTIMP responses, the BADVERS response, and the TC response of {{response-rate}}.
 A gateway MUST clear the RA bit.
 A gateway MUST return the OPT record when the query has one ({{RFC6891}}).
-The only exception is the TC response of {{response-rate}}, which holds no OPT record.
+The only exceptions are the TC response of {{response-rate}} and the FORMERR response to a query with more than one question.
+Neither one holds an OPT record.
 If the OPT record of a query has an EDNS version above 0, the gateway MUST return the extended RCODE BADVERS ({{Section 6.1.3 of RFC6891}}).
 That response holds an OPT record of version 0 and no answer record, and the gateway MUST NOT obtain a round for it.
 The gateway SHOULD announce a UDP payload size of 1232 octets, so that a UDP response does not fragment on a common path.
@@ -370,6 +371,8 @@ A response for `default` is about 340 octets with a short zone name, so it fits 
 A long zone name can exceed that size, and then the TC bit and a retry over TCP handle the case.
 
 A gateway MUST return FORMERR for a query that has other than one question.
+If the query has more than one question, that response MUST hold only the DNS header.
+A response that repeats the questions can be many times larger than a malformed query.
 A gateway MUST return NOTIMP for an opcode other than QUERY.
 A gateway MUST return REFUSED for a class other than IN.
 A gateway MUST return REFUSED for a query of type AXFR or IXFR, and MUST NOT disclose zone content.
@@ -401,13 +404,13 @@ To read round `n` of a chain, for example round 1000 of `quicknet`, a client doe
 3. If the response has the TC bit, the client MUST repeat the query over TCP.
 4. If the RCODE is neither NOERROR nor NXDOMAIN, the client MUST report a transport failure.
    A timeout and a network failure are also transport failures.
-5. If the answer section is empty, the response is negative.
+5. If the answer section is empty or holds only CNAME and DNAME records, the response is negative.
    The client then follows {{negative-response}}.
 6. Otherwise the client tests each TXT record in the answer section with the steps of {{check-record}}.
    The client MUST ignore a record of another type.
    The client MUST return the first record that passes, and MUST ignore a record that fails.
 7. If no record passes, the client MUST report that no record verifies.
-   This includes an answer section with no TXT record.
+   This includes an answer section that is not negative and has no TXT record.
    A gateway cannot cause a wrong value this way, but it can cause this error.
 
 ## Check One Record {#check-record}
@@ -457,6 +460,7 @@ For `evmnet`, the scheme is `bls-bn254-unchained-on-g1`:
 
 * The signature is a point of G1 on the curve BN254, in uncompressed form.
   It has 64 bytes: the x coordinate and then the y coordinate, each 32 bytes big-endian.
+  Each coordinate MUST be below the field modulus of BN254.
 * The public key is a point of G2 on BN254 in uncompressed form, 128 bytes: four coordinates of 32 bytes each, big-endian.
   The order is x imaginary part, x real part, y imaginary part, y real part, which is the order of the EVM precompiles.
 * The message is Keccak-256(round), with the original Keccak padding and not the padding of SHA3-256.
@@ -466,7 +470,10 @@ For `evmnet`, the scheme is `bls-bn254-unchained-on-g1`:
   It maps each element to a point with the Shallue-van de Woestijne method ({{Section 6.6.1 of RFC9380}}) and adds the two points.
   The reference code is in {{DRAND-KYBER}}.
 
-The signature is valid when the pairing check of the BLS scheme holds.
+A client MUST reject a signature that is not in the encoding above, with its exact length.
+Some BN254 decoders reduce a coordinate above the field modulus or ignore extra bytes.
+The `randomness` is a hash of the signature bytes, so a second encoding of one signature gives a second value.
+The signature is valid when its encoding passes this check and the pairing check of the BLS scheme holds.
 The check is e(signature, generator of the key group) = e(H(message), public key).
 H is the hash to the signature group under the DST.
 These values come from the drand implementation {{DRAND-CRYPTO}}.

@@ -212,6 +212,10 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 <li>FR-upstream-22 — A follower that receives a verified round below the target round moves the preferred upstream to the next upstream.
 </li>
+<li>FR-upstream-23 — After an HTTP 425, the gateway moves the preferred upstream to the next upstream.
+</li>
+<li>FR-upstream-24 — The gateway follows no HTTP redirect from an upstream.
+</li>
 </ul>
 <h3 id="gateway-upstream-user-flows">User flows</h3>
 <h4 id="gateway-upstream-how-the-gateway-gets-a-round-on-demand">How the gateway gets a round on demand</h4>
@@ -265,7 +269,7 @@ body.rv-open .layout { padding-right:21rem; }
   Retry --&gt; Idle: verified round at or above expected
   Retry --&gt; Behind: older round or failure
   Behind --&gt; Idle: verified round at or above expected
-  Behind --&gt; Behind: next round time, fetch fails</pre></div>
+  Behind --&gt; Behind: next round time, fetch and retry fail</pre></div>
 <ol>
 <li>Wait until the next round time plus 250 milliseconds.
 </li>
@@ -275,7 +279,7 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 <li>If the retry fails, enter the behind state and write one log line.
 </li>
-<li>In the behind state, continue at the next round time.
+<li>In the behind state, continue at the next round time, with one retry for each round.
 </li>
 <li>After the first success, write one log line and leave the behind state.
 </li>
@@ -284,7 +288,7 @@ body.rv-open .layout { padding-right:21rem; }
 <p>The project has no screen.</p>
 <h3 id="gateway-upstream-behavior-rules">Behavior rules</h3>
 <ul>
-<li>Upstream order: the gateway starts with the upstream that last succeeded for that chain.
+<li>Upstream order: the gateway starts with the preferred upstream of that chain. This is the upstream that last succeeded, unless FR-upstream-22 or FR-upstream-23 moved it.
 </li>
 <li>The gateway reads the fields <code>round</code>, <code>signature</code> and <code>previous_signature</code>. The gateway ignores <code>randomness</code>.
 </li>

@@ -37,6 +37,7 @@ This feature set gives an integrator one call that returns a verified round or a
 - FR-client-16 — The client library sends no request to any destination other than the selected resolver.
 - FR-client-17 — `Config.Clock` replaces the system clock for tests.
 - FR-client-18 — A `Round` call with `n` outside the valid range returns an argument error and sends no query.
+- FR-client-19 — The client library treats an answer section with only CNAME and DNAME records as a negative answer.
 
 ## User flows
 

@@ -82,6 +82,8 @@ That statement holds after publication. This feature adds the rules for the time
 - FR-answers-38 — The gateway returns REFUSED for a class other than IN.
 - FR-answers-46 — The gateway returns REFUSED for a QTYPE of AXFR or IXFR.
 - FR-answers-47 — The gateway returns BADVERS for a query with an OPT record of an EDNS version above 0, with an OPT record of version 0 and no answer record (RFC 6891 section 6.1.3).
+- FR-answers-48 — The gateway answers a query with more than one question with only a DNS header, with no OPT record.
+- FR-answers-49 — The gateway closes a TCP connection when the client does not read an answer for 2 seconds.
 
 ### Rate limit
 
