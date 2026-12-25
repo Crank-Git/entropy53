@@ -683,6 +683,12 @@ docs/operator-guide.md operator guide</code></pre>
 </li>
 <li>2026-11-21: The maintainer ruled that <code>README.md</code> opens with <code>Why entropy53</code> and uses the maintainer voice, not STE. FR-interop-14 now puts the pin-a-round procedure in the section after <code>Why entropy53</code>. <code>cmd/entropy53/readme_test.go</code> checks that order.
 </li>
+<li>2026-12-25: The maintainer approved the upstream rules in #88. The follower retries while it is behind. HTTP 425 moves the preferred upstream to the next one. The gateway follows no HTTP redirect.
+</li>
+<li>2026-12-25: The maintainer approved the protocol rules in #88. A signature has one valid encoding. The gateway answers a query with more than one question with a header only. A TCP client has 2 seconds to read an answer. An answer section with only alias records is a negative answer.
+</li>
+<li>2026-12-25: The maintainer approved the rule changes in #89. A negative TTL can end up to 1 second after the round time, because it is rounded up. The Internet-Draft asks for SERVFAIL with no try when the fetch budget is empty.
+</li>
 </ul><nav class="pager">
 <span></span>
 <a href="html/page-threat-model.html">Threat model &rarr;</a>
