@@ -250,7 +250,7 @@ The gateway has these limits. Read them before you rely on a gateway for a draw.
 
 - The gateway answers the queries of one TCP connection in order. A query for an old round can wait for the upstreams for 8 seconds with the default list, and each later query on that connection waits too. UDP queries and other connections do not wait.
 - The gateway ignores the proxy variables, for example `HTTPS_PROXY`. It needs a direct connection to each upstream.
-- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway logs `round discarded`, answers SERVFAIL, and `entropy53 get default 1` exits with code 7. Issue #46 tracks the decision.
+- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway sends no request for it and answers SERVFAIL, and `entropy53 get default 1` exits with code 7. Issue #46 tracks the decision.
 - A resolver can delay a round that you pin before its round time. The gateway answers NODATA before the round time. A resolver with `cache-min-negative-ttl` set above the TTL of that answer keeps the NODATA for that time. We measured Unbound 1.26.2 with `cache-min-negative-ttl: 30`. A first query 4 seconds before the round time got NODATA. The record arrived 26 seconds after the round time, which is 30 seconds after the first query. The default Unbound setting is 0 and adds no delay.
 
 ## Limits of the threat model
