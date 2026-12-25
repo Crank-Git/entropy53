@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -71,11 +72,20 @@ func writeRound(out io.Writer, c chain.Chain, r client.Round, asJSON bool, errTe
 // The text goes to errOut. With --json the object {"error":text} also goes to out.
 func fail(out, errOut io.Writer, asJSON bool, code int, text string) int {
 	writeError(errOut, text)
-	if asJSON {
-		b, _ := json.Marshal(struct {
-			Error string `json:"error"`
-		}{text})
-		_, _ = fmt.Fprintf(out, "%s\n", b)
+	if !asJSON {
+		return code
+	}
+	return writeErrorJSON(out, errOut, code, text)
+}
+
+// writeErrorJSON writes the object {"error":text} to out and returns code.
+// It returns writeExit when the write fails, because a script then has no object to read.
+func writeErrorJSON(out, errOut io.Writer, code int, text string) int {
+	b, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{text})
+	if _, err := fmt.Fprintf(out, "%s\n", b); err != nil {
+		return writeFailed(errOut, err)
 	}
 	return code
 }
@@ -126,6 +136,17 @@ func latestCmd(args []string, out, errOut io.Writer, now func() time.Time) int {
 	return readCmd("latest", "entropy53 latest <chain> --zone <zone> [--resolver <host:port>] [--json]", 1, args, out, errOut, now)
 }
 
+// jsonBadFlag returns the flag error reporter of a command that has a --json flag.
+// It reads args, because the parser stops at a bad flag and --json can come after it.
+func jsonBadFlag(out, errOut io.Writer, args []string) func(string) int {
+	return func(text string) int {
+		if slices.Contains(args, "--json") || slices.Contains(args, "-json") {
+			return writeErrorJSON(out, errOut, usageExit, text)
+		}
+		return usageExit
+	}
+}
+
 // readCmd runs get (count 2) or latest (count 1).
 func readCmd(name, synopsis string, count int, args []string, out, errOut io.Writer, now func() time.Time) int {
 	fs := newFlagSet(name, synopsis, errOut)
@@ -133,7 +154,7 @@ func readCmd(name, synopsis string, count int, args []string, out, errOut io.Wri
 	resolver := fs.String("resolver", "", "the resolver as host:port. The default is the system resolver")
 	asJSON := fs.Bool("json", false, "print one JSON object")
 	usage := func(text string) int { return fail(out, errOut, *asJSON, usageExit, text) }
-	pos, code, ok := parseCommand(fs, args, count, usage)
+	pos, code, ok := parseCommand(fs, args, count, usage, jsonBadFlag(out, errOut, args))
 	if !ok {
 		return code
 	}
