@@ -389,3 +389,28 @@ func TestVerifyRecordsStopsWhenContextEnds(t *testing.T) {
 		t.Fatalf("verifyRecords with a live context: %v", err)
 	}
 }
+
+// TestNegativeAnswerBehindAliasFollowsClockRule covers a CNAME or a DNAME that leads to the zone.
+// The resolver returns the alias records and no TXT record.
+func TestNegativeAnswerBehindAliasFollowsClockRule(t *testing.T) {
+	at := chain.Quicknet.RoundTime(1000)
+	for _, rcode := range []int{dns.RcodeSuccess, dns.RcodeNameError} {
+		r := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg {
+			resp := rcodeReply(req, rcode)
+			name := req.Question[0].Name
+			resp.Answer = []dns.RR{
+				&dns.DNAME{Hdr: dns.RR_Header{Name: testZone, Rrtype: dns.TypeDNAME, Class: dns.ClassINET, Ttl: 60}, Target: "other.example."},
+				&dns.CNAME{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeCNAME, Class: dns.ClassINET, Ttl: 60}, Target: "round.other.example."},
+			}
+			return resp
+		})
+		_, err := newTestClient(t, chain.Quicknet, r.addr, fixedClock(at)).Round(t.Context(), 1000)
+		if !errors.Is(err, ErrNotPublished) {
+			t.Errorf("%s, before grace: error = %v; want ErrNotPublished", dns.RcodeToString[rcode], err)
+		}
+		_, err = newTestClient(t, chain.Quicknet, r.addr, fixedClock(at.Add(10*time.Second))).Latest(t.Context())
+		if !errors.Is(err, ErrWithheld) {
+			t.Errorf("%s, latest: error = %v; want ErrWithheld", dns.RcodeToString[rcode], err)
+		}
+	}
+}

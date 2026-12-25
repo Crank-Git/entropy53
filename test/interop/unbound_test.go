@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func checkRandomness(t *testing.T, beacon string, r client.Round) {
 
 func unbound() resolver { return resolvers[0] }
 
-func TestUnboundPinnedRound(t *testing.T) {
+func TestUnboundReturnsPinnedRoundAfterRoundTime(t *testing.T) {
 	h := newHarness(t, unbound())
 	cl, c := newClient(t, h)
 	t.Run("returns NODATA before the round time", func(t *testing.T) {
@@ -173,6 +174,14 @@ func TestQNAMEMinimizationReachesTXT(t *testing.T) {
 			}
 			cl, _ := newClient(t, h)
 			awaitRound(t, h, cl, 250*time.Millisecond, 10*time.Second)
+			// The query for the parent below reaches the gateway in any mode, so this check comes first.
+			minimized := slices.ContainsFunc(h.counter.exchanges(), func(e exchange) bool {
+				name := strings.ToLower(e.query)
+				return strings.HasSuffix(name, "."+zone) && strings.HasSuffix(roundName(), "."+name)
+			})
+			if !minimized {
+				t.Errorf("no gateway query for a parent of the round name, so %s did not minimize: %+v", r.name, h.counter.exchanges())
+			}
 			parent := fmt.Sprintf("%d.%s.%s", testRound, testBeacon, zone)
 			m, err = dnsQuery("udp", h.addr, parent, dnsmessage.TypeTXT)
 			if err != nil {

@@ -6,7 +6,7 @@ import (
 	"github.com/Crank-Git/entropy53/chain"
 )
 
-func TestParseRoundLabel(t *testing.T) {
+func TestParseRoundLabelAcceptsOnlyCanonicalDecimal(t *testing.T) {
 	cases := []struct {
 		label string
 		want  uint64

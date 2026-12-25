@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"time"
@@ -68,7 +70,17 @@ func newHandler(cfg ZoneConfig, src Source) *handler {
 // The default function rejects some queries before the handler runs.
 // That path drops the OPT record, and it bypasses the limiter of the UDP rate.
 // A response (QR set) is still ignored.
+//
+// A query with more than one question is the exception. If the rest of such a packet does not parse,
+// the library repeats each question that it parsed, uncompressed and with no limit.
+// A rejection by the header gives an answer of 12 octets, so a spoofed query gains nothing.
 func acceptQuery(dh dns.Header) dns.MsgAcceptAction {
+	if dh.Qdcount > 1 && dh.Bits>>15 == 0 {
+		if opcode := dh.Bits >> 11 & 0xf; opcode != dns.OpcodeQuery {
+			return dns.MsgRejectNotImplemented
+		}
+		return dns.MsgReject
+	}
 	switch a := dns.DefaultMsgAcceptFunc(dh); a {
 	case dns.MsgReject, dns.MsgRejectNotImplemented:
 		return dns.MsgAccept
@@ -83,38 +95,54 @@ func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	m.SetReply(r)
 	h.answer(r, m)
 	h.finish(w, r, m)
-	if err := w.WriteMsg(m); err != nil {
-		h.log.Warn("write of a DNS answer failed", "remote", w.RemoteAddr().String(), "error", err)
+	// A client can cause a network error at will, for example with a TCP reset.
+	// A line for each one lets a client fill the log.
+	var netErr *net.OpError
+	if err := w.WriteMsg(m); err != nil && !errors.As(err, &netErr) {
+		h.log.Error("write of a DNS answer failed", "remote", w.RemoteAddr().String(), "error", err)
 	}
 }
 
-// answer sets the RCODE, the AA bit and the answer records of m for the query r.
-// The gate runs in a fixed order: EDNS version, question count, opcode, class, zone transfer, then names.
-// The question keeps its original letter case in the answer, because SetReply copies it unchanged.
-func (h *handler) answer(r, m *dns.Msg) {
-	// RFC 6891 section 6.1.3 requires BADVERS for an EDNS version that the gateway does not implement.
-	// The check comes first, so that no other rule answers a query that the gateway cannot interpret.
-	if opt := r.IsEdns0(); opt != nil && opt.Version() > 0 {
-		m.Rcode = dns.RcodeBadVers
-		return
+// reject returns the RCODE of a query that the gateway answers without a look at the name.
+// It returns false for any other query, which then has exactly one question.
+// The checks run in a fixed order: OPT count, EDNS version, opcode, question count, class, then zone transfer.
+func reject(r *dns.Msg) (rcode int, rejected bool) {
+	opts := 0
+	for _, rr := range r.Extra {
+		if rr.Header().Rrtype == dns.TypeOPT {
+			opts++
+		}
 	}
-	if len(r.Question) != 1 {
-		m.Rcode = dns.RcodeFormatError
-		return
+	// RFC 6891 section 6.1.1 requires FORMERR for more than one OPT record.
+	if opts > 1 {
+		return dns.RcodeFormatError, true
+	}
+	// RFC 6891 section 6.1.3 requires BADVERS for an EDNS version that the gateway does not implement.
+	// No later rule can answer a query that the gateway cannot interpret.
+	if opt := r.IsEdns0(); opt != nil && opt.Version() > 0 {
+		return dns.RcodeBadVers, true
 	}
 	if r.Opcode != dns.OpcodeQuery {
-		m.Rcode = dns.RcodeNotImplemented
+		return dns.RcodeNotImplemented, true
+	}
+	if len(r.Question) != 1 {
+		return dns.RcodeFormatError, true
+	}
+	q := r.Question[0]
+	if q.Qclass != dns.ClassINET || q.Qtype == dns.TypeAXFR || q.Qtype == dns.TypeIXFR {
+		return dns.RcodeRefused, true
+	}
+	return 0, false
+}
+
+// answer sets the RCODE, the AA bit and the answer records of m for the query r.
+// The question keeps its original letter case in the answer, because SetReply copies it unchanged.
+func (h *handler) answer(r, m *dns.Msg) {
+	if rcode, rejected := reject(r); rejected {
+		m.Rcode = rcode
 		return
 	}
 	q := r.Question[0]
-	if q.Qclass != dns.ClassINET {
-		m.Rcode = dns.RcodeRefused
-		return
-	}
-	if q.Qtype == dns.TypeAXFR || q.Qtype == dns.TypeIXFR {
-		m.Rcode = dns.RcodeRefused
-		return
-	}
 	p := parseName(h.zone, h.chains, q.Name)
 	if p.kind == nameOutside {
 		m.Rcode = dns.RcodeRefused
@@ -198,7 +226,7 @@ func (h *handler) answerRound(m *dns.Msg, owner string, p parsedName, qtype uint
 func setRoundRecord(m *dns.Msg, owner string, c chain.Chain, rd chain.Round, ttl uint32) error {
 	raw, err := record.Encode(c, record.Body{Version: 1, Number: rd.Number, Sig: rd.Sig, PrevSig: rd.PrevSig})
 	if err != nil {
-		return err
+		return fmt.Errorf("encode round %d of %s: %w", rd.Number, c.BeaconID, err)
 	}
 	m.Answer = append(m.Answer, &dns.TXT{
 		Hdr: dns.RR_Header{Name: owner, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: ttl},
@@ -214,7 +242,7 @@ func (h *handler) setNoData(m *dns.Msg, ttl uint32) {
 }
 
 // clampTTL returns d in whole seconds, rounded up and limited to the range lo to hi.
-// A TTL must not extend past the round time, so it never rounds down.
+// Zero is not a useful TTL, so it rounds up. A TTL can therefore end up to 1 second after the round time.
 // time.Time.Sub saturates for a distant round, and the saturated value falls to hi.
 func clampTTL(d time.Duration, lo, hi uint32) uint32 {
 	secs := int64(d / time.Second)
@@ -264,7 +292,8 @@ func effectiveType(kind nameKind, qtype uint16) uint16 {
 	return qtype
 }
 
-// finish adds the OPT record when the query r has one, always with EDNS version 0, and truncates a UDP answer to the size that the client permits.
+// finish adds the OPT record when the query r has one, always with EDNS version 0.
+// It truncates a UDP answer to the size that the client permits.
 // The DO bit stays clear, because the zone has no DNSSEC.
 func (h *handler) finish(w dns.ResponseWriter, r, m *dns.Msg) {
 	size := dns.MinMsgSize

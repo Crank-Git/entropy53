@@ -41,6 +41,8 @@ This feature set gives the gateway verified rounds. A follower keeps the current
 - FR-upstream-20 — The gateway records the highest round that a follower verified for each chain as the latest round of that chain.
 - FR-upstream-21 — The latest round of a chain never moves to a lower round number.
 - FR-upstream-22 — A follower that receives a verified round below the target round moves the preferred upstream to the next upstream.
+- FR-upstream-23 — After an HTTP 425, the gateway moves the preferred upstream to the next upstream.
+- FR-upstream-24 — The gateway follows no HTTP redirect from an upstream.
 
 ## User flows
 
@@ -91,14 +93,14 @@ stateDiagram-v2
   Retry --> Idle: verified round at or above expected
   Retry --> Behind: older round or failure
   Behind --> Idle: verified round at or above expected
-  Behind --> Behind: next round time, fetch fails
+  Behind --> Behind: next round time, fetch and retry fail
 ```
 
 1. Wait until the next round time plus 250 milliseconds.
 2. Fetch the latest round.
 3. If the round is older than the current round, move the preferred upstream to the next upstream. Then retry once after 500 milliseconds.
 4. If the retry fails, enter the behind state and write one log line.
-5. In the behind state, continue at the next round time.
+5. In the behind state, continue at the next round time, with one retry for each round.
 6. After the first success, write one log line and leave the behind state.
 
 ## Screens & states
@@ -107,7 +109,7 @@ The project has no screen.
 
 ## Behavior rules
 
-- Upstream order: the gateway starts with the upstream that last succeeded for that chain.
+- Upstream order: the gateway starts with the preferred upstream of that chain. This is the upstream that last succeeded, unless FR-upstream-22 or FR-upstream-23 moved it.
 - The gateway reads the fields `round`, `signature` and `previous_signature`. The gateway ignores `randomness`.
 - The gateway uses the v1 path. The drand docs state "Currently only the `drand.sh` HTTP relays are supporting the v2 API," and `drand.cloudflare.com` is a default upstream.
 - A wait for an in-flight fetch ends at the 2-second timeout multiplied by the upstream count, or at the caller's deadline.

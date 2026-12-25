@@ -95,13 +95,14 @@ func newFlagSet(cmd, synopsis string, errOut io.Writer) *flag.FlagSet {
 // parseCommand parses the arguments of one command and checks the positional count.
 // It returns ok false with the exit code to return when parsing fails or the count is wrong.
 // usage reports a count error and returns the exit code. It runs after the flags parse, so it can read them.
-func parseCommand(fs *flag.FlagSet, args []string, count int, usage func(text string) int) (pos []string, code int, ok bool) {
+// badFlag returns the exit code of a flag error. The flag package already wrote the message to standard error.
+func parseCommand(fs *flag.FlagSet, args []string, count int, usage, badFlag func(text string) int) (pos []string, code int, ok bool) {
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, 0, false
 		}
-		return nil, usageExit, false
+		return nil, badFlag(err.Error()), false
 	}
 	if len(pos) != count {
 		return nil, usage(fmt.Sprintf("%s takes %d argument(s), and got %d.", fs.Name(), count, len(pos))), false
@@ -117,9 +118,12 @@ func plainUsage(errOut io.Writer) func(string) int {
 	}
 }
 
+// plainBadFlag is the flag error reporter of a command that has no --json flag.
+func plainBadFlag(string) int { return usageExit }
+
 func chains(args []string, out, errOut io.Writer) int {
 	fs := newFlagSet("chains", "entropy53 chains", errOut)
-	if _, code, ok := parseCommand(fs, args, 0, plainUsage(errOut)); !ok {
+	if _, code, ok := parseCommand(fs, args, 0, plainUsage(errOut), plainBadFlag); !ok {
 		return code
 	}
 	for _, c := range knownChains {
@@ -132,7 +136,7 @@ func chains(args []string, out, errOut io.Writer) int {
 
 func roundAt(args []string, out, errOut io.Writer, now func() time.Time) int {
 	fs := newFlagSet("round-at", "entropy53 round-at <chain> <RFC 3339 time>", errOut)
-	pos, code, ok := parseCommand(fs, args, 2, plainUsage(errOut))
+	pos, code, ok := parseCommand(fs, args, 2, plainUsage(errOut), plainBadFlag)
 	if !ok {
 		return code
 	}
@@ -142,8 +146,9 @@ func roundAt(args []string, out, errOut io.Writer, now func() time.Time) int {
 		return usageExit
 	}
 	// time.RFC3339 requires a zone offset, and a local time can change the round.
+	// time.Parse also takes an hour of one digit and a comma before the fraction, and RFC 3339 allows neither.
 	t, err := time.Parse(time.RFC3339, pos[1])
-	if err != nil {
+	if err != nil || pos[1][12] == ':' || strings.Contains(pos[1], ",") {
 		writeError(errOut, fmt.Sprintf("the time %q is not RFC 3339 with a zone offset.", pos[1]))
 		return usageExit
 	}

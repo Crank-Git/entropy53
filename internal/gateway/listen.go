@@ -11,6 +11,43 @@ import (
 	"github.com/miekg/dns"
 )
 
+// tcpWriteTimeout is the longest time that one TCP answer waits for the client to read.
+// dns.Server documents a WriteTimeout and does not apply it.
+const tcpWriteTimeout = 2 * time.Second
+
+// deadlineListener gives each accepted connection a deadline for each write.
+// Without one, a client that never reads holds the connection, its goroutine and its file descriptor.
+type deadlineListener struct {
+	net.Listener
+	timeout time.Duration
+}
+
+func (l *deadlineListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &deadlineConn{Conn: c, timeout: l.timeout}, nil
+}
+
+type deadlineConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+// Write writes b before the deadline. A failed write can leave a part of an answer on the stream, so it closes the connection.
+func (c *deadlineConn) Write(b []byte) (int, error) {
+	err := c.SetWriteDeadline(time.Now().Add(c.timeout))
+	if err != nil {
+		return 0, err
+	}
+	n, err := c.Conn.Write(b)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
+}
+
 // Listeners serves the zone over UDP and TCP on one port.
 type Listeners struct {
 	tcp net.Listener
@@ -47,7 +84,7 @@ func NewListeners(cfg ZoneConfig, src Source) (*Listeners, error) {
 	if cfg.UDPRate > 0 {
 		udpH = &limitHandler{limit: newUDPLimit(cfg.UDPRate, udpLimitCapacity, realClock{}), next: h}
 	}
-	return &Listeners{tcp: tcp, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
+	return &Listeners{tcp: &deadlineListener{Listener: tcp, timeout: tcpWriteTimeout}, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
 }
 
 // maxBindAttempts is the number of times that bindPair tries a port that the OS assigns.
@@ -85,17 +122,18 @@ func (l *Listeners) Addr() string {
 }
 
 // Run serves queries until ctx ends, then stops both servers and waits for them.
+// It returns nil after a stop that ctx caused. A server that ends on its own stops the other one, and Run returns the cause.
+//
 // After ctx ends, in-flight queries have shutdownDrain to finish. Then Run cancels the Source calls that still wait,
 // and the servers have shutdownClose to close (FR-answers-44).
 // A server that still waits for a Source that ignores its context after shutdownClose does not delay Run.
 // Run writes one log line that names each such server and returns nil, so the process exits within 5 seconds.
-// It returns nil after a stop that ctx caused. A server that ends on its own stops the other one, and Run returns the cause.
 func (l *Listeners) Run(ctx context.Context) error {
 	defer l.cancelQueries()
 	started := make(chan struct{}, 2)
 	notify := func() { started <- struct{}{} }
 	tcp := &dns.Server{Listener: l.tcp, Handler: l.h, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify}
-	udp := &dns.Server{PacketConn: l.udp, Handler: l.udpH, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify}
+	udp := &dns.Server{PacketConn: l.udp, Handler: l.udpH, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify, UDPSize: ednsUDPSize}
 	servers := []*dns.Server{tcp, udp}
 	pending := map[*dns.Server]string{tcp: "tcp", udp: "udp"}
 	type endResult struct {
@@ -129,6 +167,9 @@ func (l *Listeners) Run(ctx context.Context) error {
 
 	abandoned, shutErr := l.shutdown(servers)
 	runErr = errors.Join(runErr, shutErr)
+	// When one server fails, the other one can start after shutdown ran. A closed socket ends it.
+	_ = l.tcp.Close()
+	_ = l.udp.Close()
 	// A server that shutdown abandoned can wait on a Source forever, so Run does not wait for it.
 	var unfinished []string
 	for _, s := range servers {

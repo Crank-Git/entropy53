@@ -40,9 +40,7 @@ func runWith(args []string, out, errOut io.Writer, now func() time.Time) int {
 	}
 	if *showVersion {
 		if _, err := fmt.Fprintln(out, version.String()); err != nil {
-			// The write to out failed, so a message to errOut is the only report left.
-			_, _ = fmt.Fprintln(errOut, err)
-			return 2
+			return writeFailed(errOut, err)
 		}
 		return 0
 	}

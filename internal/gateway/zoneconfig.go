@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/Crank-Git/entropy53/chain"
 	"github.com/miekg/dns"
@@ -29,7 +30,8 @@ type ZoneConfig struct {
 }
 
 // Validate reports why cfg cannot start a gateway, or nil when it can.
-// It requires a zone, an SOA RNAME and at least one NS value, and it rejects an NS host name inside the zone (FR-answers-27).
+// It requires a zone, an SOA RNAME, a listen address and at least one NS value.
+// It rejects an NS host name inside the zone (FR-answers-27).
 // An in-zone name server needs glue records that the gateway does not serve.
 func (c ZoneConfig) Validate() error {
 	if c.Zone == "" {
@@ -37,6 +39,10 @@ func (c ZoneConfig) Validate() error {
 	}
 	if c.SOARname == "" {
 		return errors.New("the SOA RNAME is required")
+	}
+	// An empty address selects a random port on all interfaces.
+	if c.Listen == "" {
+		return errors.New("the listen address is required")
 	}
 	if len(c.NS) == 0 {
 		return errors.New("the zone needs at least one NS value")
@@ -49,6 +55,10 @@ func (c ZoneConfig) Validate() error {
 		return fmt.Errorf("the SOA RNAME %q is not a valid domain name", c.SOARname)
 	}
 	for _, ns := range c.NS {
+		// A comma is legal in a domain name, so a list in one value gives one name that no resolver finds.
+		if strings.Contains(ns, ",") {
+			return fmt.Errorf("the NS host name %q holds a comma, and each value is one name", ns)
+		}
 		if _, ok := dns.IsDomainName(ns); !ok {
 			return fmt.Errorf("the NS host name %q is not a valid domain name", ns)
 		}

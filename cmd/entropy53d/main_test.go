@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,19 @@ func TestBadFlagPrintsErrorOnceAndExitsTwo(t *testing.T) {
 	}
 	if got := strings.Count(errOut.String(), "flag provided but not defined"); got != 1 {
 		t.Fatalf("error printed %d times, want 1: %q", got, errOut.String())
+	}
+}
+
+// TestStrayArgumentExitsTwo covers a second value after --ns. The flag package stops at it and ignores each later flag.
+func TestStrayArgumentExitsTwo(t *testing.T) {
+	var out, errOut bytes.Buffer
+	args := []string{"--zone", "b.example", "--ns", "ns1.example.net", "ns2.example.net", "--listen", "127.0.0.1:15353"}
+	_, err := parseFlags(args, &errOut)
+	if !errors.Is(err, errBadFlag) || !strings.Contains(errOut.String(), `"ns2.example.net"`) {
+		t.Fatalf("parseFlags = %v, output %q; want errBadFlag and the argument", err, errOut.String())
+	}
+	if code := run(args, &out, &errOut); code != 2 {
+		t.Errorf("run returned %d, want 2", code)
 	}
 }
 
@@ -230,6 +244,37 @@ func TestUDPRateBelowOneFailsStartup(t *testing.T) {
 	}
 	if n := out.lines(); n != 1 {
 		t.Errorf("%d log lines, want 1: %q", n, out.String())
+	}
+}
+
+func TestBadFlagValueFailsStartup(t *testing.T) {
+	url, _ := quietUpstream(t)
+	for name, extra := range map[string][]string{
+		"negative upstream rate":     {"--upstream-rate", "-1"},
+		"upstream with no scheme":    {"--upstream", "api.drand.sh"},
+		"upstream with no host":      {"--upstream", "https://"},
+		"upstream with other scheme": {"--upstream", "ftp://api.drand.sh"},
+		"empty upstream":             {"--upstream", ""},
+		"repeated chain":             {"--chains", "quicknet,quicknet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var errOut bytes.Buffer
+			_, err := parseFlags(append(gatewayArgs(url), extra...), &errOut)
+			if err == nil || errors.Is(err, errBadFlag) || !strings.Contains(err.Error(), extra[0]) {
+				t.Errorf("parseFlags = %v, want an error that names %s", err, extra[0])
+			}
+		})
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestFailedVersionWriteExitsOne(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := run([]string{"--version"}, failWriter{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "broken pipe") {
+		t.Errorf("run = %d, output %q; want 1 and the cause", code, errOut.String())
 	}
 }
 

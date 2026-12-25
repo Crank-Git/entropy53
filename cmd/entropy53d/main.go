@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +33,7 @@ var defaultUpstreams = []string{
 	"https://drand.cloudflare.com",
 }
 
-// errBadFlag marks a flag parse failure. The flag package already wrote the message.
+// errBadFlag marks a flag parse failure. The message is already on the error output.
 var errBadFlag = errors.New("bad flag")
 
 // stringList is a flag that collects each value in order.
@@ -75,6 +77,11 @@ func parseFlags(args []string, errOut io.Writer) (settings, error) {
 		}
 		return s, errors.Join(errBadFlag, err)
 	}
+	// The flag package stops at the first argument that is not a flag, so each later flag has no effect.
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(errOut, "unexpected argument %q\n", fs.Arg(0))
+		return s, errBadFlag
+	}
 
 	s.zone.NS = ns
 	s.upstream.Upstreams = upstreams
@@ -85,10 +92,22 @@ func parseFlags(args []string, errOut io.Writer) (settings, error) {
 	if s.zone.UDPRate < 1 {
 		return s, fmt.Errorf("--udp-rate is %d, want 1 or more", s.zone.UDPRate)
 	}
+	if s.upstream.Rate < 0 {
+		return s, fmt.Errorf("--upstream-rate is %d, want 0 or more", s.upstream.Rate)
+	}
+	for _, base := range s.upstream.Upstreams {
+		if u, err := url.Parse(base); err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+			return s, fmt.Errorf("--upstream %q is not an http or https URL with a host", base)
+		}
+	}
 	for id := range strings.SplitSeq(*chains, ",") {
 		c, err := chain.Lookup(id)
 		if err != nil {
 			return s, fmt.Errorf("--chains: %w", err)
+		}
+		// A repeated chain starts a second follower and doubles its requests.
+		if slices.ContainsFunc(s.zone.Chains, func(k chain.Chain) bool { return k.BeaconID == id }) {
+			return s, fmt.Errorf("--chains names %q more than once", id)
 		}
 		s.zone.Chains = append(s.zone.Chains, c)
 	}
@@ -98,7 +117,7 @@ func parseFlags(args []string, errOut io.Writer) (settings, error) {
 // run parses args, writes the result to out and returns the exit code.
 // The flag package writes its own error and the usage to errOut, so run does not repeat them.
 // A help request prints the usage once and returns 0. A bad flag returns 2.
-// A startup failure writes one log line to out and returns 1.
+// A startup failure writes one log line to out and returns 1. A failed write of the version also returns 1.
 // SIGTERM or SIGINT stops the gateway and returns 0.
 func run(args []string, out, errOut io.Writer) int {
 	s, err := parseFlags(args, errOut)
@@ -112,7 +131,7 @@ func run(args []string, out, errOut io.Writer) int {
 		if _, err := fmt.Fprintln(out, version.String()); err != nil {
 			// The write to out failed, so a message to errOut is the only report left.
 			_, _ = fmt.Fprintln(errOut, err)
-			return 2
+			return 1
 		}
 		return 0
 	}

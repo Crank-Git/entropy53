@@ -75,6 +75,24 @@ func TestExcessAlternatesTruncateAndDrop(t *testing.T) {
 	}
 }
 
+// TestSteadyExcessDropsHalf sends evenly spaced queries, so the budget gains a token between two excess queries.
+func TestSteadyExcessDropsHalf(t *testing.T) {
+	const rate = 100
+	addr := netip.MustParseAddr("192.0.2.1")
+	for _, perSecond := range []int{125, 150, 190, 250, 400} {
+		l, clk := newTestLimit(rate, 10)
+		exhaust(t, l, "192.0.2.1", rate)
+		got := map[limitAction]int{}
+		for range perSecond * 10 {
+			clk.Advance(time.Second / time.Duration(perSecond))
+			got[l.decide(addr)]++
+		}
+		if diff := got[limitTruncate] - got[limitDrop]; diff < 0 || diff > 1 {
+			t.Errorf("%d queries per second: %d truncated and %d dropped, want half each", perSecond, got[limitTruncate], got[limitDrop])
+		}
+	}
+}
+
 func TestLimitRefillsAfterOneSecond(t *testing.T) {
 	l, clk := newTestLimit(2, 10)
 	addr := netip.MustParseAddr("192.0.2.1")
@@ -84,8 +102,8 @@ func TestLimitRefillsAfterOneSecond(t *testing.T) {
 	}
 	clk.Advance(time.Second)
 	exhaust(t, l, "192.0.2.1", 2)
-	if got := l.decide(addr); got != limitTruncate {
-		t.Errorf("first excess after a refill: got action %d, want truncate", got)
+	if got := l.decide(addr); got != limitDrop {
+		t.Errorf("second excess, after a refill: got action %d, want drop", got)
 	}
 }
 
@@ -120,8 +138,11 @@ func TestLimiterEvictsLeastRecentlyUsedPrefix(t *testing.T) {
 }
 
 func TestUDPLimitCapacityIs65536(t *testing.T) {
-	if udpLimitCapacity != 65536 {
-		t.Errorf("udpLimitCapacity: got %d, want 65536", udpLimitCapacity)
+	cfg := testConfig(t)
+	cfg.UDPRate = 1
+	h, ok := startListeners(t, cfg, &fakeSource{}).udpH.(*limitHandler)
+	if !ok || h.limit.capacity != 65536 {
+		t.Errorf("UDP handler = %+v, want a limit of 65536 prefixes", h)
 	}
 }
 
@@ -152,7 +173,7 @@ func (h *countingHandler) waitCalls(t *testing.T, want int) {
 	}
 }
 
-// burst sends n queries from one socket and reads replies until none arrives for wait.
+// burst sends n queries from one socket and reads answers until none arrives for wait.
 // Dropped queries cause that end, so wait bounds the test.
 func burst(t *testing.T, addr string, n int, wait time.Duration) []*dns.Msg {
 	t.Helper()
@@ -185,17 +206,17 @@ func TestExcessAnswersAreHalfTCAndHalfDropped(t *testing.T) {
 	next := newCountingHandler()
 	l, _ := newTestLimit(10, 10)
 	addr := startDNS(t, &limitHandler{limit: l, next: next})
-	replies := burst(t, addr, 30, 300*time.Millisecond)
+	answers := burst(t, addr, 30, 300*time.Millisecond)
 	var full, tc int
-	for _, r := range replies {
+	for _, r := range answers {
 		if r.Truncated {
 			tc++
 		} else {
 			full++
 		}
 	}
-	if full != 10 || tc != 10 || len(replies) != 20 {
-		t.Errorf("replies: got %d full and %d TC of %d, want 10 full and 10 TC of 20", full, tc, len(replies))
+	if full != 10 || tc != 10 || len(answers) != 20 {
+		t.Errorf("answers: got %d full and %d TC of %d, want 10 full and 10 TC of 20", full, tc, len(answers))
 	}
 	next.waitCalls(t, 10)
 }
@@ -203,24 +224,24 @@ func TestExcessAnswersAreHalfTCAndHalfDropped(t *testing.T) {
 func TestExcessAnswerHasOnlyHeaderQuestionAndTC(t *testing.T) {
 	l, _ := newTestLimit(1, 10)
 	addr := startDNS(t, &limitHandler{limit: l, next: newCountingHandler()})
-	var tcReply *dns.Msg
+	var tcAnswer *dns.Msg
 	for _, r := range burst(t, addr, 2, 300*time.Millisecond) {
 		if r.Truncated {
-			tcReply = r
+			tcAnswer = r
 		}
 	}
-	if tcReply == nil {
-		t.Fatal("no truncated reply arrived")
+	if tcAnswer == nil {
+		t.Fatal("no truncated answer arrived")
 	}
-	if len(tcReply.Question) != 1 || tcReply.Question[0].Name != testZone || tcReply.Question[0].Qtype != dns.TypeSOA {
-		t.Errorf("question: got %v", tcReply.Question)
+	if len(tcAnswer.Question) != 1 || tcAnswer.Question[0].Name != testZone || tcAnswer.Question[0].Qtype != dns.TypeSOA {
+		t.Errorf("question: got %v", tcAnswer.Question)
 	}
-	if len(tcReply.Answer)+len(tcReply.Ns)+len(tcReply.Extra) != 0 {
+	if len(tcAnswer.Answer)+len(tcAnswer.Ns)+len(tcAnswer.Extra) != 0 {
 		t.Errorf("sections: got %d answer, %d authority, %d additional records, want none",
-			len(tcReply.Answer), len(tcReply.Ns), len(tcReply.Extra))
+			len(tcAnswer.Answer), len(tcAnswer.Ns), len(tcAnswer.Extra))
 	}
-	if !tcReply.Response || tcReply.Authoritative || tcReply.Rcode != dns.RcodeSuccess {
-		t.Errorf("header: response=%v aa=%v rcode=%d", tcReply.Response, tcReply.Authoritative, tcReply.Rcode)
+	if !tcAnswer.Response || tcAnswer.Authoritative || tcAnswer.Rcode != dns.RcodeSuccess {
+		t.Errorf("header: response=%v aa=%v rcode=%d", tcAnswer.Response, tcAnswer.Authoritative, tcAnswer.Rcode)
 	}
 }
 
@@ -276,19 +297,19 @@ func TestUDPRateLimitsListenersUDP(t *testing.T) {
 		}
 	}
 	if tc == 0 {
-		t.Error("no truncated reply under a rate of 1 per second")
+		t.Error("no truncated answer under a rate of 1 per second")
 	}
 }
 
 func TestZeroUDPRateSetsNoLimit(t *testing.T) {
 	l := startListeners(t, testConfig(t), &fakeSource{})
-	replies := burst(t, l.Addr(), 20, 300*time.Millisecond)
-	if len(replies) != 20 {
-		t.Fatalf("replies: got %d, want 20", len(replies))
+	answers := burst(t, l.Addr(), 20, 300*time.Millisecond)
+	if len(answers) != 20 {
+		t.Fatalf("answers: got %d, want 20", len(answers))
 	}
-	for _, r := range replies {
+	for _, r := range answers {
 		if r.Truncated {
-			t.Fatal("got a truncated reply with no limit set")
+			t.Fatal("got a truncated answer with no limit set")
 		}
 	}
 }

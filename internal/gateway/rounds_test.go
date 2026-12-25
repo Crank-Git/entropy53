@@ -250,12 +250,14 @@ func TestDefaultRoundOneReturnsSERVFAIL(t *testing.T) {
 
 	wantRcode(t, addr, "round.1.default."+testZone, dns.TypeTXT, dns.RcodeServerFailure)
 
-	if got := len(up.requestPaths()); got != 1 {
-		t.Errorf("upstream requests = %d, want 1", got)
+	if got := len(up.requestPaths()); got != 0 {
+		t.Errorf("upstream requests = %d, want 0", got)
 	}
-	if _, ok := u.store.get("default", 1); ok {
-		t.Error("the store holds the discarded round")
-	}
+}
+
+func TestRoundBeforeGenesisReturnsSERVFAIL(t *testing.T) {
+	addr := startQuicknetAt(t, chain.Quicknet.RoundTime(1).Add(-time.Hour), &fakeSource{})
+	wantRcode(t, addr, roundName(1000), dns.TypeTXT, dns.RcodeServerFailure)
 }
 
 func TestEncodeErrorReturnsSERVFAIL(t *testing.T) {

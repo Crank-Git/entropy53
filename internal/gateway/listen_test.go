@@ -169,3 +169,25 @@ func TestExplicitPortDoesNotRetry(t *testing.T) {
 		t.Errorf("NewListeners on a taken UDP port returned %v and no error", l)
 	}
 }
+
+// TestRunReturnsWhenASocketIsClosedBeforeItStarts repeats the start, because the order of the two servers varies.
+func TestRunReturnsWhenASocketIsClosedBeforeItStarts(t *testing.T) {
+	for range 200 {
+		l, err := NewListeners(testConfig(t), &fakeSource{})
+		if err != nil {
+			t.Fatalf("NewListeners: %v", err)
+		}
+		_ = l.udp.Close()
+		done := make(chan error, 1)
+		go func() { done <- l.Run(context.Background()) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("Run returned nil with a closed UDP socket")
+			}
+		case <-time.After(dnsWait):
+			_ = l.tcp.Close()
+			t.Fatalf("Run did not return within %s", dnsWait)
+		}
+	}
+}

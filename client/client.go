@@ -59,8 +59,8 @@ type Client struct {
 
 // New returns a Client for cfg.
 // It uses the first system resolver when cfg.Resolver is empty.
-// It returns an error for a malformed zone or resolver, a chain with no public key or a period below 1,
-// or when no system resolver exists.
+// It returns an error for a malformed zone or resolver, and for a chain with no public key or a period below 1.
+// It also returns an error when no system resolver exists.
 func New(cfg Config) (*Client, error) {
 	return newClient(cfg, "/etc/resolv.conf")
 }

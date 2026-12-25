@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 )
@@ -254,5 +256,105 @@ func TestHigherEDNSVersionReturnsBADVERS(t *testing.T) {
 	}
 	if n := src.calls(); n != 0 {
 		t.Errorf("Source calls = %d, want 0", n)
+	}
+}
+
+// TestManyQuestionsGetHeaderOnlyFORMERR sends a cut packet with 33 questions that point to one long name.
+// The DNS library repeats each question that it parsed, uncompressed and outside the UDP limit,
+// so a spoofed query would send a much larger answer to the victim.
+func TestManyQuestionsGetHeaderOnlyFORMERR(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	packet := []byte{0x12, 0x34, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0}
+	for range 3 {
+		packet = append(packet, 63)
+		packet = append(packet, strings.Repeat("a", 63)...)
+	}
+	packet = append(packet, 0, 0, 16, 0, 1)
+	for range 33 {
+		packet = append(packet, 0xc0, 12, 0, 16, 0, 1)
+	}
+	conn, err := net.Dial("udp", l.Addr())
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(dnsWait)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if _, err := conn.Write(packet); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	buf := make([]byte, 65535)
+	n, err := conn.Read(buf)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if rcode := int(buf[3] & 0x0f); n != 12 || rcode != dns.RcodeFormatError {
+		t.Errorf("a query of %d octets got %d octets and RCODE %d, want 12 octets and FORMERR", len(packet), n, rcode)
+	}
+}
+
+func TestQueryAbove512OctetsGetsAnswerWithOPT(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	m := new(dns.Msg).SetQuestion(testZone, dns.TypeSOA)
+	m.SetEdns0(1232, false)
+	m.IsEdns0().Option = append(m.IsEdns0().Option, &dns.EDNS0_PADDING{Padding: make([]byte, 600)})
+	r := exchange(t, "udp", l.Addr(), m)
+	if r.Rcode != dns.RcodeSuccess || r.IsEdns0() == nil {
+		t.Errorf("a query of %d octets: rcode = %s, OPT = %v, want NOERROR and an OPT record", m.Len(), dns.RcodeToString[r.Rcode], r.IsEdns0())
+	}
+}
+
+// RFC 8906 section 8.1.4 sends a header with an unknown opcode and no question, and it expects NOTIMP.
+func TestUnknownOpcodeReturnsNOTIMPForEachQuestionCount(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	for _, questions := range []int{0, 1, 2} {
+		m := &dns.Msg{MsgHdr: dns.MsgHdr{Id: dns.Id(), Opcode: 15}}
+		for range questions {
+			m.Question = append(m.Question, dns.Question{Name: testZone, Qtype: dns.TypeSOA, Qclass: dns.ClassINET})
+		}
+		if r := exchange(t, "udp", l.Addr(), m); r.Rcode != dns.RcodeNotImplemented {
+			t.Errorf("%d questions: rcode = %s, want NOTIMP", questions, dns.RcodeToString[r.Rcode])
+		}
+	}
+}
+
+// RFC 6891 section 6.1.1: a query with more than one OPT record gets FORMERR.
+func TestTwoOPTRecordsReturnFORMERR(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	for _, versions := range [][]uint8{{0, 0}, {0, 1}, {1, 0}} {
+		m := new(dns.Msg).SetQuestion(testZone, dns.TypeSOA)
+		for _, v := range versions {
+			opt := &dns.OPT{Hdr: dns.RR_Header{Name: ".", Rrtype: dns.TypeOPT}}
+			opt.SetUDPSize(1232)
+			opt.SetVersion(v)
+			m.Extra = append(m.Extra, opt)
+		}
+		if r := exchange(t, "udp", l.Addr(), m); r.Rcode != dns.RcodeFormatError {
+			t.Errorf("versions %v: rcode = %s, want FORMERR", versions, dns.RcodeToString[r.Rcode])
+		}
+	}
+}
+
+// TestListenersPassUpdateToHandler shows that both servers use acceptQuery.
+// The default function of the library answers UPDATE itself, with no OPT record and with no UDP limit.
+func TestListenersPassUpdateToHandler(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	for _, network := range []string{"udp", "tcp"} {
+		m := new(dns.Msg).SetUpdate(testZone)
+		m.SetEdns0(1232, false)
+		r := exchange(t, network, l.Addr(), m)
+		if r.Rcode != dns.RcodeNotImplemented || r.IsEdns0() == nil {
+			t.Errorf("%s: rcode = %s, OPT = %v, want NOTIMP and an OPT record", network, dns.RcodeToString[r.Rcode], r.IsEdns0())
+		}
+	}
+}
+
+func TestAnswerAnnouncesUDPSize1232(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	m := new(dns.Msg).SetQuestion(testZone, dns.TypeSOA)
+	m.SetEdns0(4096, false)
+	if opt := exchange(t, "udp", l.Addr(), m).IsEdns0(); opt == nil || opt.UDPSize() != 1232 {
+		t.Errorf("OPT = %v, want a UDP size of 1232", opt)
 	}
 }

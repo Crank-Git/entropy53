@@ -1,6 +1,7 @@
 package record_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Crank-Git/entropy53/chain"
@@ -16,7 +17,8 @@ func FuzzFromStringsDecode(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		f.Add(record.ToStrings(raw)[0], 5)
+		// A default record has two strings, and the first one alone is not valid base64.
+		f.Add(strings.Join(record.ToStrings(raw), ""), 5)
 	}
 	f.Add("QR==", 2)
 	f.Fuzz(func(t *testing.T, text string, split int) {

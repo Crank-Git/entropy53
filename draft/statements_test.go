@@ -31,7 +31,7 @@ func TestAnswerRulesStateBADVERSAndAAExceptions(t *testing.T) {
 		"MUST return the extended RCODE BADVERS",
 		"an OPT record of version 0 and no answer record",
 		"MUST clear the AA bit on every other response",
-		"The only exception is the TC response")
+		"The only exceptions are the TC response")
 }
 
 func TestAnswerRulesStateClockBeforeGenesis(t *testing.T) {
