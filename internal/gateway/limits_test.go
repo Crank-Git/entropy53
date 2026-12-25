@@ -75,6 +75,24 @@ func TestExcessAlternatesTruncateAndDrop(t *testing.T) {
 	}
 }
 
+// TestSteadyExcessDropsHalf sends evenly spaced queries, so the budget gains a token between two excess queries.
+func TestSteadyExcessDropsHalf(t *testing.T) {
+	const rate = 100
+	addr := netip.MustParseAddr("192.0.2.1")
+	for _, perSecond := range []int{125, 150, 190, 250, 400} {
+		l, clk := newTestLimit(rate, 10)
+		exhaust(t, l, "192.0.2.1", rate)
+		got := map[limitAction]int{}
+		for range perSecond * 10 {
+			clk.Advance(time.Second / time.Duration(perSecond))
+			got[l.decide(addr)]++
+		}
+		if diff := got[limitTruncate] - got[limitDrop]; diff < 0 || diff > 1 {
+			t.Errorf("%d queries per second: %d truncated and %d dropped, want half each", perSecond, got[limitTruncate], got[limitDrop])
+		}
+	}
+}
+
 func TestLimitRefillsAfterOneSecond(t *testing.T) {
 	l, clk := newTestLimit(2, 10)
 	addr := netip.MustParseAddr("192.0.2.1")
@@ -84,8 +102,8 @@ func TestLimitRefillsAfterOneSecond(t *testing.T) {
 	}
 	clk.Advance(time.Second)
 	exhaust(t, l, "192.0.2.1", 2)
-	if got := l.decide(addr); got != limitTruncate {
-		t.Errorf("first excess after a refill: got action %d, want truncate", got)
+	if got := l.decide(addr); got != limitDrop {
+		t.Errorf("second excess, after a refill: got action %d, want drop", got)
 	}
 }
 

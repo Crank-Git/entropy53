@@ -34,7 +34,8 @@ const (
 type limitEntry struct {
 	prefix netip.Prefix
 	budget budget
-	// excess counts the queries over the rate since the budget last had a token.
+	// excess counts the queries over the rate. A steady flood gains a token between two excess queries,
+	// so an allowed query must not reset the count.
 	excess int
 }
 
@@ -76,10 +77,11 @@ func prefixOf(addr netip.Addr) netip.Prefix {
 // Over the rate, the first excess query is truncated, the second is dropped, and so on (FR-answers-41, FR-answers-42).
 func (l *udpLimit) decide(addr netip.Addr) limitAction {
 	p := prefixOf(addr)
-	now := l.clk.Now()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// A clock value from before the lock can be older than the last one, and then the same time refills the budget twice.
+	now := l.clk.Now()
 	var e *limitEntry
 	if el, ok := l.entries[p]; ok {
 		l.order.MoveToFront(el)
@@ -94,7 +96,6 @@ func (l *udpLimit) decide(addr netip.Addr) limitAction {
 		}
 	}
 	if e.budget.take(now) {
-		e.excess = 0
 		return limitAllow
 	}
 	e.excess++
