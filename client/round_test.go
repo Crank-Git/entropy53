@@ -288,15 +288,28 @@ func TestNewRejectsPeriodBelowOne(t *testing.T) {
 	}
 }
 
-func TestDefaultRoundOneBodyReturnsErrInvalid(t *testing.T) {
-	// A default body has a 96-byte previous signature. This body has 32 bytes.
-	raw := make([]byte, 1+8+96+32)
-	raw[0] = 1
-	raw[8] = 1
-	r := fixedResolver(t, record.ToStrings(raw))
+// No record can hold round 1 of default, so a query for it cannot succeed.
+func TestDefaultRoundOneSendsNoQuery(t *testing.T) {
+	r := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg { return rcodeReply(req, dns.RcodeServerFailure) })
 	_, err := newTestClient(t, chain.Default, r.addr, nil).Round(t.Context(), 1)
-	if !errors.Is(err, ErrInvalid) {
-		t.Errorf("Round error = %v; want ErrInvalid", err)
+	if err == nil || errors.Is(err, ErrTransport) || !strings.Contains(err.Error(), "round 1 of default") {
+		t.Errorf("Round error = %v; want an argument error that names the round", err)
+	}
+	if got := len(r.queries()); got != 0 {
+		t.Errorf("the resolver received %d queries; want 0", got)
+	}
+}
+
+func TestDefaultRoundOneBodyReturnsErrInvalid(t *testing.T) {
+	// A default body has a 96-byte previous signature. The first body has 32 bytes, and the second one has the full length.
+	for _, prevSigLen := range []int{32, 96} {
+		raw := make([]byte, 1+8+96+prevSigLen)
+		raw[0] = 1
+		raw[8] = 1
+		r := fixedResolver(t, record.ToStrings(raw))
+		if _, err := newTestClient(t, chain.Default, r.addr, nil).Latest(t.Context()); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Latest error with %d bytes = %v; want ErrInvalid", prevSigLen, err)
+		}
 	}
 }
 

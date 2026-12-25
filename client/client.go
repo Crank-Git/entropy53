@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Crank-Git/entropy53/chain"
+	"github.com/Crank-Git/entropy53/record"
 	"github.com/miekg/dns"
 )
 
@@ -17,9 +18,11 @@ const defaultTimeout = 5 * time.Second
 
 // Config holds the settings of a Client.
 type Config struct {
-	Zone     string
-	Chain    chain.Chain
-	Resolver string // "host:port". Empty means the system resolver.
+	Zone  string
+	Chain chain.Chain
+	// Resolver is "host:port". Empty means the system resolver.
+	// The system resolver looks up a host that is a name, so an IP address avoids that query.
+	Resolver string
 	// Timeout limits one call as a whole: the query, the TCP retry and the verification.
 	// Zero or less selects the default of 5 seconds.
 	Timeout time.Duration
@@ -124,13 +127,13 @@ func systemResolver(path string) (string, error) {
 }
 
 // Round returns the verified round with number n.
-// It returns an argument error, with no query sent, when n is outside 1 to chain.MaxRound.
+// It returns an argument error, with no query sent, for a number that record.CheckNumber rejects.
 // It returns an error that wraps ErrTransport when the query fails.
 // It returns ErrNotPublished or ErrWithheld for a negative answer, by the clock and the grace time.
 // It returns ErrInvalid when no TXT record in the answer verifies as round n.
 func (c *Client) Round(ctx context.Context, n uint64) (Round, error) {
-	if n < 1 || n > chain.MaxRound {
-		return Round{}, fmt.Errorf("client: round %d is outside 1 to %d", n, chain.MaxRound)
+	if err := record.CheckNumber(c.cfg.Chain, n); err != nil {
+		return Round{}, fmt.Errorf("client: %w", err)
 	}
 	// One limit covers the query, the TCP retry and the verification.
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

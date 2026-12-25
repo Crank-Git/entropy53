@@ -147,7 +147,7 @@ func TestDecodeRejectsTrailingBytes(t *testing.T) {
 func TestDecodeRejectsRoundNumberOutsideRange(t *testing.T) {
 	for _, tc := range chains {
 		for _, n := range []uint64{0, chain.MaxRound + 1, math.MaxUint64} {
-			raw := validRaw(t, tc.c, 1)
+			raw := validRaw(t, tc.c, 9)
 			binary.BigEndian.PutUint64(raw[1:9], n)
 			if _, err := record.Decode(tc.c, raw); err == nil {
 				t.Fatalf("%s: round number %d accepted", tc.c.BeaconID, n)
@@ -158,7 +158,11 @@ func TestDecodeRejectsRoundNumberOutsideRange(t *testing.T) {
 
 func TestDecodeAcceptsRoundNumberBounds(t *testing.T) {
 	for _, tc := range chains {
-		for _, n := range []uint64{1, chain.MaxRound} {
+		lowest := uint64(1)
+		if tc.c.PrevSigLen > 0 {
+			lowest = 2
+		}
+		for _, n := range []uint64{lowest, chain.MaxRound} {
 			got, err := record.Decode(tc.c, validRaw(t, tc.c, n))
 			if err != nil || got.Number != n {
 				t.Fatalf("%s: round %d: got %d, err %v", tc.c.BeaconID, n, got.Number, err)
@@ -187,5 +191,20 @@ func TestEncodeRejectsInvalidBody(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Round 1 of default has a previous signature of 32 bytes, so a body of the full length can only be false.
+func TestDecodeRejectsRoundOneOfChainedScheme(t *testing.T) {
+	raw, err := record.Encode(chain.Default, bodyFor(chain.Default, 2))
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	raw[8] = 1
+	if _, err := record.Decode(chain.Default, raw); err == nil {
+		t.Error("Decode accepted round 1 of default")
+	}
+	if _, err := record.Encode(chain.Default, bodyFor(chain.Default, 1)); err == nil {
+		t.Error("Encode accepted round 1 of default")
 	}
 }
