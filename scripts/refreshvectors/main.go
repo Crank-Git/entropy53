@@ -63,7 +63,7 @@ func run(baseURL, path string) error {
 	for _, id := range beaconIDs {
 		c, err := chain.Lookup(id)
 		if err != nil {
-			return err
+			return fmt.Errorf("look up chain %q: %w", id, err)
 		}
 		v, err := fetch(client, baseURL, c)
 		if err != nil {
@@ -116,7 +116,7 @@ func fetch(client *http.Client, baseURL string, c chain.Chain) (vector, error) {
 	}
 	raw, err := record.Encode(c, record.Body{Version: 1, Number: r.Round, Sig: sig, PrevSig: prev})
 	if err != nil {
-		return vector{}, err
+		return vector{}, fmt.Errorf("encode the record: %w", err)
 	}
 	return vector{
 		BeaconID:          c.BeaconID,

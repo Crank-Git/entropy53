@@ -85,7 +85,8 @@ var Evmnet = Chain{
 }
 
 // Lookup returns the Chain for a known beacon ID.
-// The PublicKey of the result is a copy, so a caller cannot change the registry.
+// The PublicKey of the result is a copy, so a change to the result does not change the registry.
+// The registry is the exported variables of this package. Code that changes one changes each later result.
 // It returns an error for an unknown beacon ID.
 func Lookup(beaconID string) (Chain, error) {
 	for _, c := range []Chain{Quicknet, Default, Evmnet} {

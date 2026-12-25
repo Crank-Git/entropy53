@@ -11,6 +11,7 @@ import (
 
 	"github.com/Crank-Git/entropy53/chain"
 	"github.com/Crank-Git/entropy53/record"
+	"github.com/drand/drand/v2/crypto"
 )
 
 // vector is one entry of testdata/vectors.json. The schema is in testdata/README.md.
@@ -265,6 +266,27 @@ func TestVerifyRejectsChangedPrevSigOnChainedChain(t *testing.T) {
 		prev := mustHex(t, v.PreviousSignature)
 		if err := c.Verify(v.Round, mustHex(t, v.Signature), flipBit(prev, 8)); err == nil {
 			t.Error("Verify accepted a changed previous signature")
+		}
+	}
+}
+
+// TestVerifyUsesPublicKeyOfChain checks real rounds against another valid key of the same group.
+// A signature of another chain has another length, so it fails before the key matters.
+func TestVerifyUsesPublicKeyOfChain(t *testing.T) {
+	for _, id := range []string{"quicknet", "default", "evmnet"} {
+		c, vs := vectorsOf(t, id)
+		scheme, err := crypto.SchemeFromName(c.SchemeID)
+		if err != nil {
+			t.Fatalf("%s: SchemeFromName: %v", id, err)
+		}
+		if c.PublicKey, err = scheme.KeyGroup.Point().Base().MarshalBinary(); err != nil {
+			t.Fatalf("%s: MarshalBinary: %v", id, err)
+		}
+		for _, v := range vs {
+			err := c.Verify(v.Round, mustHex(t, v.Signature), mustHex(t, v.PreviousSignature))
+			if err == nil || strings.Contains(err.Error(), "public key") {
+				t.Errorf("%s: Verify with another key = %v, want a signature error", id, err)
+			}
 		}
 	}
 }

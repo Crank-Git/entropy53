@@ -69,7 +69,7 @@ func startBIND(t *testing.T, s stub, settings []setting) string {
 	return addr
 }
 
-func TestBINDPinnedRound(t *testing.T) {
+func TestBINDReturnsPinnedRoundAfterRoundTime(t *testing.T) {
 	h := newHarness(t, resolverByName(t, "bind"))
 	cl, c := newClient(t, h)
 	t.Run("returns NODATA before the round time", func(t *testing.T) {
