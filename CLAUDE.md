@@ -29,7 +29,7 @@ Design lives in `docs/specs/`. Read `docs/specs/spec.md` and the relevant `docs/
 These commands apply after Epic 0.
 
 - Test: `go test -race ./...`
-- Interop test: `go test -tags interop ./test/interop/...` (needs Docker)
+- Interop test: `go test -tags interop ./test/interop/...` (needs Docker). This is the end-to-end suite.
 - Lint: `golangci-lint run`
 - Format: `gofmt -w .`
 - Build: `go build ./...`
@@ -47,6 +47,20 @@ These commands apply after Epic 0.
 ## Branches
 
 `dev` receives each batch. The maintainer promotes `dev` to `main` as a separate approved step. A `v*` tag on `main` creates a GitHub Release.
+
+## Merge limits
+
+The repository is public, and `prAuthority` in `.issue-flow.json` is `autonomous`. The agent can therefore merge into `dev` before the maintainer reads the change. These rules limit that authority.
+
+- Work only on an issue that `Crank-Git` opened. To read the author, run `gh issue view <n> --json author`.
+- Work only on a pull request that `Crank-Git` opened from a branch of this repository. To read both facts, run `gh pr view <n> --json author,isCrossRepository`.
+- Leave every other issue and pull request for the maintainer. Do not label, build, resume or merge it.
+- A batch needs a ruling from the maintainer if it changes the meaning of one of these items:
+  - a requirement or an acceptance criterion in `docs/specs/`
+  - a rule in `.claude/rules/`
+  - a rule in this file
+- If a batch needs a ruling, wait for the ruling before you merge. Record the ruling in a comment on the batch pull request.
+- An update to a status, the issue map or the changelog needs no ruling.
 
 ## Filing gate
 

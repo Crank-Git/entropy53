@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,25 @@ func TestRoundModifiedSignatureReturnsErrInvalid(t *testing.T) {
 	_, err := newTestClient(t, v.chain, addr, nil).Round(t.Context(), v.number)
 	if !errors.Is(err, ErrInvalid) {
 		t.Errorf("Round error = %v; want ErrInvalid", err)
+	}
+}
+
+// TestRoundOtherEncodingOfSignatureReturnsErrInvalid serves the real evmnet signature with the field modulus added to x.
+// A client that accepts it reports a randomness value that the gateway selected.
+func TestRoundOtherEncodingOfSignatureReturnsErrInvalid(t *testing.T) {
+	modulus, ok := new(big.Int).SetString("21888242871839275222246405745257275088696311157297823662689037894645226208583", 10)
+	if !ok {
+		t.Fatal("bad modulus")
+	}
+	addModulus := func(r *chain.Round) {
+		x := new(big.Int).SetBytes(r.Sig[:32])
+		x.Add(x, modulus).FillBytes(r.Sig[:32])
+	}
+	vectors := loadVectors(t)
+	addr := startGateway(t, vectorSource(vectors, addModulus), chain.Evmnet)
+	got, err := newTestClient(t, chain.Evmnet, addr, nil).Round(t.Context(), 1000)
+	if !errors.Is(err, ErrInvalid) {
+		t.Errorf("Round = %x, %v; want ErrInvalid", got.Randomness, err)
 	}
 }
 

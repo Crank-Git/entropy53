@@ -66,11 +66,11 @@ The `latest` name is for convenience only, and it has no security gain. A gatewa
 
 ## Install
 
-Each [release](https://github.com/Crank-Git/entropy53/releases) holds `entropy53` and `entropy53d` for `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, plus `SHA256SUMS`. Replace `v0.1.0` and the platform with yours:
+Each [release](https://github.com/Crank-Git/entropy53/releases) holds `entropy53` and `entropy53d` for `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, plus `SHA256SUMS`. Replace `v0.1.1` and the platform with yours:
 
 ```sh
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.0/entropy53-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.0/SHA256SUMS
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/entropy53-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 mv entropy53-linux-amd64 entropy53 && chmod +x entropy53
 ```

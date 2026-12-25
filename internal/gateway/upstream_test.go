@@ -159,6 +159,23 @@ func TestJunkJSONTriesNextUpstream(t *testing.T) {
 	}
 }
 
+// TestExtraSignatureBytesTryNextUpstream uses evmnet, because its point decoder ignores extra bytes.
+// The gateway cannot encode such a round, so the round must not enter the store.
+func TestExtraSignatureBytesTryNextUpstream(t *testing.T) {
+	v := vectorOf(t, "evmnet")
+	long := v
+	long.Signature += "0000"
+	first := newFakeUpstream(t, serveRound(long))
+	second := newFakeUpstream(t, serveRound(v))
+	u := NewUpstreams(Config{Upstreams: []string{first.url(), second.url()}})
+
+	got, status := u.fetchRound(context.Background(), chain.Evmnet, v.Round)
+
+	if status != Found || hex.EncodeToString(got.Sig) != v.Signature {
+		t.Errorf("status = %v, signature = %x, want Found, %s", status, got.Sig, v.Signature)
+	}
+}
+
 func TestInvalidHexTriesNextUpstream(t *testing.T) {
 	v := vectorOf(t, "quicknet")
 	first := newFakeUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
