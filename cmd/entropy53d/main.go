@@ -31,7 +31,7 @@ var defaultUpstreams = []string{
 	"https://drand.cloudflare.com",
 }
 
-// errBadFlag marks a flag parse failure. The flag package already wrote the message.
+// errBadFlag marks a flag parse failure. The message is already on the error output.
 var errBadFlag = errors.New("bad flag")
 
 // stringList is a flag that collects each value in order.
@@ -74,6 +74,11 @@ func parseFlags(args []string, errOut io.Writer) (settings, error) {
 			return s, err
 		}
 		return s, errors.Join(errBadFlag, err)
+	}
+	// The flag package stops at the first argument that is not a flag, so each later flag has no effect.
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(errOut, "unexpected argument %q\n", fs.Arg(0))
+		return s, errBadFlag
 	}
 
 	s.zone.NS = ns
