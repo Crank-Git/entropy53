@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 )
@@ -254,5 +256,40 @@ func TestHigherEDNSVersionReturnsBADVERS(t *testing.T) {
 	}
 	if n := src.calls(); n != 0 {
 		t.Errorf("Source calls = %d, want 0", n)
+	}
+}
+
+// TestManyQuestionsGetHeaderOnlyFORMERR sends a cut packet with 33 questions that point to one long name.
+// The DNS library repeats each question that it parsed, uncompressed and outside the UDP limit,
+// so a spoofed query would send a much larger answer to the victim.
+func TestManyQuestionsGetHeaderOnlyFORMERR(t *testing.T) {
+	l := startListeners(t, testConfig(t), &fakeSource{})
+	packet := []byte{0x12, 0x34, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0}
+	for range 3 {
+		packet = append(packet, 63)
+		packet = append(packet, strings.Repeat("a", 63)...)
+	}
+	packet = append(packet, 0, 0, 16, 0, 1)
+	for range 33 {
+		packet = append(packet, 0xc0, 12, 0, 16, 0, 1)
+	}
+	conn, err := net.Dial("udp", l.Addr())
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(dnsWait)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if _, err := conn.Write(packet); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	buf := make([]byte, 65535)
+	n, err := conn.Read(buf)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if rcode := int(buf[3] & 0x0f); n != 12 || rcode != dns.RcodeFormatError {
+		t.Errorf("a query of %d octets got %d octets and RCODE %d, want 12 octets and FORMERR", len(packet), n, rcode)
 	}
 }

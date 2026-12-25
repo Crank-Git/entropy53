@@ -6,7 +6,7 @@ status: approved
 spec_version: 2
 created: 2026-11-06
 approved: 2026-11-06
-html_generated: 2026-11-21
+html_generated: 2026-12-25
 branch_model: dev-and-live
 visibility: public
 features:
@@ -86,7 +86,7 @@ Version 1 is a self-hosted reference implementation. Version 1 also includes an 
 | latest name | noun | The DNS name `latest.<chain>.<zone>`. | head name |
 | round record | noun | The single TXT resource record at a round name or a latest name. | payload, entry |
 | record body | noun | The bytes inside the base64 text of a round record. | blob |
-| negative answer | noun | An answer with no record: either NODATA or NXDOMAIN. | empty reply |
+| negative answer | noun | An answer with no record other than CNAME and DNAME records: either NODATA or NXDOMAIN. | empty reply |
 | NODATA | noun | RCODE NOERROR, no answer record, an SOA in the authority section (RFC 2308). | empty answer |
 | NXDOMAIN | noun | RCODE 3: the name does not exist (RFC 2308). | not found |
 | empty non-terminal | noun | A name with no record but with names below it, for example `<n>.<chain>.<zone>`. | ENT |

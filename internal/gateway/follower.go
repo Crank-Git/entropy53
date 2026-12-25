@@ -58,8 +58,9 @@ func (u *Upstreams) follow(ctx context.Context, c chain.Chain) {
 		last = k
 
 		reached := u.followOnce(ctx, c, k)
-		// A follower that is behind fetches once for each round time, with no retry.
-		if !reached && !behind {
+		// A follower that is behind retries too. If each upstream publishes between the two fetches,
+		// only the retry can reach the round.
+		if !reached {
 			if !u.wait(ctx, retryDelay) {
 				return
 			}

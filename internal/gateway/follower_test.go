@@ -205,14 +205,17 @@ func TestFollowerWritesOneBehindLineAcrossFiveFailedRounds(t *testing.T) {
 	up := newFakeUpstream(t, switchable(vectorOf(t, "quicknet"), &ok))
 	rig := startFollow(t, up, quicknetStart(995), chain.Quicknet)
 
-	// Round 995 sends a request and a retry. Rounds 996 to 999 send one request each.
-	for range 6 {
+	// Rounds 995 to 999 send a request and a retry each.
+	for range 10 {
 		rig.step()
 	}
 	rig.clk.waitTimers(1)
 
-	if up.hits.Load() != 6 {
-		t.Errorf("requests = %d, want 6", up.hits.Load())
+	if up.hits.Load() != 10 {
+		t.Errorf("requests = %d, want 10", up.hits.Load())
+	}
+	if want := chain.Quicknet.RoundTime(999).Add(followDelay + retryDelay); !rig.clk.Now().Equal(want) {
+		t.Errorf("clock = %v, want the retry of round 999 at %v", rig.clk.Now(), want)
 	}
 	if got := count(rig.logs, "follower behind"); got != 1 {
 		t.Errorf("behind lines = %d, want 1", got)
@@ -233,13 +236,47 @@ func TestFollowerWritesOneBehindLineAcrossFiveFailedRounds(t *testing.T) {
 	}
 }
 
+// TestFollowerRecoversWhenUpstreamPublishesBeforeRetry covers an upstream that has each round 400 ms after its round time.
+// Only the retry can reach such a round, so a follower that is behind needs the retry too.
+func TestFollowerRecoversWhenUpstreamPublishesBeforeRetry(t *testing.T) {
+	v := vectorOf(t, "quicknet")
+	var clk *fakeClock
+	published := chain.Quicknet.RoundTime(v.Round).Add(400 * time.Millisecond)
+	up := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if clk.Now().Before(published) {
+			fail500(w, r)
+			return
+		}
+		serveRound(v)(w, r)
+	})
+	logs := &logBuffer{}
+	u := NewUpstreams(Config{Upstreams: []string{up.url()}, Log: slog.New(slog.NewTextHandler(logs, nil))})
+	clk = newFakeClock(quicknetStart(v.Round - 1))
+	u.clock = clk
+	rig := &followRig{u: u, clk: clk, logs: logs, done: make(chan struct{})}
+	rig.run(t, []chain.Chain{chain.Quicknet})
+
+	// Round 999 fails twice. Round 1000 fails at 250 ms, and its retry at 750 ms gets the round.
+	for range 4 {
+		rig.step()
+	}
+	rig.clk.waitTimers(1)
+
+	if got, ok := u.Latest(chain.Quicknet); !ok || got.Number != v.Round {
+		t.Errorf("Latest = %d, %v, want %d, true", got.Number, ok, v.Round)
+	}
+	if behind, recovered := count(logs, "follower behind"), count(logs, "follower recovered"); behind != 1 || recovered != 1 {
+		t.Errorf("behind lines = %d, recovered lines = %d, want 1, 1", behind, recovered)
+	}
+}
+
 func TestBadPublicKeyWritesRepeatedLinesAndNoCrash(t *testing.T) {
 	v := vectorOf(t, "quicknet")
 	v.Signature = v.Signature[:len(v.Signature)-1] + "0"
 	up := newFakeUpstream(t, serveRound(v))
 	rig := startFollow(t, up, quicknetStart(995), chain.Quicknet)
 
-	// Round 995 sends a request and a retry. Round 996 sends one request.
+	// Round 995 sends a request and a retry. The third request is for round 996.
 	for range 3 {
 		rig.step()
 	}

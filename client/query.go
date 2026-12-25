@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/miekg/dns"
@@ -14,7 +15,7 @@ const ednsSize = 1232
 // query sends one TXT query for name to the resolver and returns the answer records.
 // It retries once over TCP when the answer has the TC bit. It sends no other query.
 // The caller sets the time limit with ctx.
-// A negative answer returns no records and no error.
+// A negative answer returns no records and no error. It can hold the CNAME and DNAME records of an alias.
 // Each failure, and each RCODE other than NOERROR and NXDOMAIN, returns an error that wraps ErrTransport.
 func (c *Client) query(ctx context.Context, name string) ([]dns.RR, error) {
 	m := new(dns.Msg)
@@ -35,6 +36,9 @@ func (c *Client) query(ctx context.Context, name string) ([]dns.RR, error) {
 	}
 	switch r.Rcode {
 	case dns.RcodeSuccess, dns.RcodeNameError:
+		if onlyAliases(r.Answer) {
+			return nil, nil
+		}
 		return r.Answer, nil
 	default:
 		name, ok := dns.RcodeToString[r.Rcode]
@@ -43,6 +47,15 @@ func (c *Client) query(ctx context.Context, name string) ([]dns.RR, error) {
 		}
 		return nil, fmt.Errorf("%w: resolver answered %s", ErrTransport, name)
 	}
+}
+
+// onlyAliases reports whether answer holds no record other than CNAME and DNAME.
+// A resolver returns such an answer when an alias leads to a name with no TXT record (RFC 2308 section 2).
+func onlyAliases(answer []dns.RR) bool {
+	return !slices.ContainsFunc(answer, func(rr dns.RR) bool {
+		t := rr.Header().Rrtype
+		return t != dns.TypeCNAME && t != dns.TypeDNAME
+	})
 }
 
 // exchange sends m to the resolver over network ("udp" or "tcp") and returns the answer.
