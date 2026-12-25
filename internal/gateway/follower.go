@@ -38,7 +38,6 @@ func (u *Upstreams) follow(ctx context.Context, c chain.Chain) {
 	behind := false
 	for {
 		now := u.clock.Now()
-		// The next round is always above the last one, so a fetch that ends at its own deadline cannot repeat.
 		// A slow fetch skips the round times it passed, and queues nothing.
 		k, err := c.RoundAfter(now.Add(-followDelay))
 		if err != nil {
@@ -48,7 +47,11 @@ func (u *Upstreams) follow(ctx context.Context, c chain.Chain) {
 			}
 			continue
 		}
-		k = max(k, last+1)
+		// A fetch that ends at its own deadline must not repeat.
+		// A lower k is not a repeat: the system clock moved back, and the follower continues from the new time.
+		if k == last {
+			k++
+		}
 		if !u.wait(ctx, c.RoundTime(k).Add(followDelay).Sub(now)) {
 			return
 		}
@@ -82,13 +85,13 @@ func (u *Upstreams) follow(ctx context.Context, c chain.Chain) {
 // so the retry and later fetches do not return to an upstream that is stuck on an older round.
 // NotPublished counts as a failure, because a follower waits until after the round time.
 func (u *Upstreams) followOnce(ctx context.Context, c chain.Chain, k uint64) bool {
-	r, status := u.fetchPath(ctx, c, "latest", 0)
+	r, idx, status := u.fetchPath(ctx, c, "latest", 0)
 	if status != Found {
 		return false
 	}
 	u.store.advanceLatest(c.BeaconID, r)
 	if r.Number < k {
-		u.skipStart(c.ChainHash)
+		u.moveStart(c.ChainHash, idx, (idx+1)%len(u.upstreams))
 		return false
 	}
 	return true

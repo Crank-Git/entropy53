@@ -388,3 +388,53 @@ func TestFollowerRecoversFromUpstreamStuckOnOlderRound(t *testing.T) {
 		t.Errorf("preferred = %d, want 1", got)
 	}
 }
+
+// TestOlderFetchDoesNotUndoMovedOrder ends an on-demand fetch after the follower moved the preferred upstream.
+// The first upstream serves old rounds, but its latest round is behind.
+func TestOlderFetchDoesNotUndoMovedOrder(t *testing.T) {
+	v := vectorOf(t, "quicknet")
+	entered, release := make(chan struct{}), make(chan struct{})
+	stale := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/latest") {
+			close(entered)
+			<-release
+		}
+		serveRound(v)(w, r)
+	})
+	healthy := newFakeUpstream(t, fail500)
+	u := NewUpstreams(Config{Upstreams: []string{stale.url(), healthy.url()}})
+	fetched := make(chan Status, 1)
+	go func() {
+		_, status := u.fetchRound(context.Background(), chain.Quicknet, v.Round)
+		fetched <- status
+	}()
+	<-entered
+
+	u.followOnce(context.Background(), chain.Quicknet, v.Round+1)
+	close(release)
+
+	if status := <-fetched; status != Found {
+		t.Fatalf("status = %v, want Found", status)
+	}
+	if got := u.start(chain.Quicknet.ChainHash); got != 1 {
+		t.Errorf("preferred = %d, want 1", got)
+	}
+}
+
+// TestFollowerContinuesAfterClockMovesBack covers a host that starts with a fast clock, which NTP then corrects.
+func TestFollowerContinuesAfterClockMovesBack(t *testing.T) {
+	up := newFakeUpstream(t, serveRound(vectorOf(t, "quicknet")))
+	rig := startFollow(t, up, quicknetStart(995), chain.Quicknet)
+	rig.step()
+	rig.clk.waitTimers(1)
+
+	// The follower waits for round 996 when the clock moves back by 100 rounds.
+	rig.clk.set(quicknetStart(895))
+	rig.clk.fireNext()
+	rig.clk.waitTimers(1)
+
+	next, _ := rig.clk.nextDeadline()
+	if want := chain.Quicknet.RoundTime(895).Add(followDelay); !next.Equal(want) {
+		t.Errorf("next fetch = %v, want %v", next, want)
+	}
+}

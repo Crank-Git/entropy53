@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,19 @@ func TestBadFlagPrintsErrorOnceAndExitsTwo(t *testing.T) {
 	}
 	if got := strings.Count(errOut.String(), "flag provided but not defined"); got != 1 {
 		t.Fatalf("error printed %d times, want 1: %q", got, errOut.String())
+	}
+}
+
+// TestStrayArgumentExitsTwo covers a second value after --ns. The flag package stops at it and ignores each later flag.
+func TestStrayArgumentExitsTwo(t *testing.T) {
+	var out, errOut bytes.Buffer
+	args := []string{"--zone", "b.example", "--ns", "ns1.example.net", "ns2.example.net", "--listen", "127.0.0.1:15353"}
+	_, err := parseFlags(args, &errOut)
+	if !errors.Is(err, errBadFlag) || !strings.Contains(errOut.String(), `"ns2.example.net"`) {
+		t.Fatalf("parseFlags = %v, output %q; want errBadFlag and the argument", err, errOut.String())
+	}
+	if code := run(args, &out, &errOut); code != 2 {
+		t.Errorf("run returned %d, want 2", code)
 	}
 }
 
