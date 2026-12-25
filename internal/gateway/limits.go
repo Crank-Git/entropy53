@@ -65,7 +65,7 @@ func newUDPLimit(rate, capacity int, clk clock) *udpLimit {
 // prefixOf returns the /24 prefix of an IPv4 address and the /56 prefix of an IPv6 address.
 // An IPv4-mapped IPv6 address uses the IPv4 prefix, so that one client has one budget on a dual-stack socket.
 func prefixOf(addr netip.Addr) netip.Prefix {
-	addr = addr.Unmap().WithZone("")
+	addr = addr.Unmap()
 	bits := ipv6PrefixBits
 	if addr.Is4() {
 		bits = ipv4PrefixBits

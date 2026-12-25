@@ -193,7 +193,9 @@ func TestShutdownLimitsSumBelow5Seconds(t *testing.T) {
 	}
 }
 
-func TestRunWithFourStalledUpstreamsEndsWithin5Seconds(t *testing.T) {
+// TestRunWithFourStalledUpstreamsEndsAtDrainLimit covers a fetch that can take 8 seconds.
+// TestShutdownLimitsSumBelow5Seconds holds the limit of the whole stop.
+func TestRunWithFourStalledUpstreamsEndsAtDrainLimit(t *testing.T) {
 	v := vectorOf(t, "quicknet")
 	entered := make(chan struct{}, 16)
 	var urls []string
@@ -207,25 +209,22 @@ func TestRunWithFourStalledUpstreamsEndsWithin5Seconds(t *testing.T) {
 		urls = append(urls, up.url())
 	}
 	u := NewUpstreams(Config{Upstreams: urls, Rate: 20})
-	l, cancel, done := runUnderClock(t, u, realClock{})
+	clk := newFakeClock(time.Now())
+	l, cancel, done := runUnderClock(t, u, clk)
 
 	got := askLater(t, l.Addr(), roundName(v.Round))
 	waitSignal(t, entered, "the first fetch reaching an upstream")
-	start := time.Now()
 	cancel()
+	if !waitTimersWithin(t, clk, 1) {
+		t.FailNow()
+	}
+	clk.Advance(shutdownDrain)
 
 	r := waitAnswer(t, got)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Run: %v", err)
-		}
-	case <-time.After(5*time.Second - time.Since(start)):
-		t.Fatal("Run did not return within 5 seconds of the cancel")
-	}
 	if r.Rcode != dns.RcodeServerFailure {
 		t.Errorf("rcode = %s, want SERVFAIL", dns.RcodeToString[r.Rcode])
 	}
+	waitRun(t, done)
 }
 
 func TestChainOutsideChainsFlagReturnsNXDOMAIN(t *testing.T) {

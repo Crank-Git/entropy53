@@ -82,8 +82,8 @@ func (u *Upstreams) follow(ctx context.Context, c chain.Chain) {
 
 // followOnce fetches the latest round of c and records it.
 // It reports whether the fetched round number is at least k.
-// A verified round below k moves the preferred upstream to the next one,
-// so the retry and later fetches do not return to an upstream that is stuck on an older round.
+// A verified round below k moves the preferred upstream to the next one.
+// The retry and later fetches then leave an upstream that is stuck on an older round.
 // NotPublished counts as a failure, because a follower waits until after the round time.
 func (u *Upstreams) followOnce(ctx context.Context, c chain.Chain, k uint64) bool {
 	r, idx, status := u.fetchPath(ctx, c, "latest", 0)

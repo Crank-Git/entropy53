@@ -228,7 +228,7 @@ Answers:
 
 | Message | Level | Meaning |
 |---|---|---|
-| `write of a DNS answer failed` | WARN | The gateway could not send an answer to the field `remote`. One lost answer is normal. A long run of them means a network fault. |
+| `write of a DNS answer failed` | ERROR | The gateway could not build the DNS message for the field `remote`. This message is a bug. File an issue. The gateway writes no line for a network error. |
 | `latest record encode failed` | ERROR | The gateway could not build the record for a `latest` name. The client gets SERVFAIL. This message is a bug. File an issue. |
 | `round record encode failed` | ERROR | The gateway could not build the record for a round name. The client gets SERVFAIL. This message is a bug. File an issue. |
 
