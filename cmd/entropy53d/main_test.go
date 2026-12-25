@@ -247,6 +247,37 @@ func TestUDPRateBelowOneFailsStartup(t *testing.T) {
 	}
 }
 
+func TestBadFlagValueFailsStartup(t *testing.T) {
+	url, _ := quietUpstream(t)
+	for name, extra := range map[string][]string{
+		"negative upstream rate":     {"--upstream-rate", "-1"},
+		"upstream with no scheme":    {"--upstream", "api.drand.sh"},
+		"upstream with no host":      {"--upstream", "https://"},
+		"upstream with other scheme": {"--upstream", "ftp://api.drand.sh"},
+		"empty upstream":             {"--upstream", ""},
+		"repeated chain":             {"--chains", "quicknet,quicknet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var errOut bytes.Buffer
+			_, err := parseFlags(append(gatewayArgs(url), extra...), &errOut)
+			if err == nil || errors.Is(err, errBadFlag) || !strings.Contains(err.Error(), extra[0]) {
+				t.Errorf("parseFlags = %v, want an error that names %s", err, extra[0])
+			}
+		})
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestFailedVersionWriteExitsOne(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := run([]string{"--version"}, failWriter{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "broken pipe") {
+		t.Errorf("run = %d, output %q; want 1 and the cause", code, errOut.String())
+	}
+}
+
 func TestBindFailureExitsOne(t *testing.T) {
 	url, _ := quietUpstream(t)
 	args := append(without(gatewayArgs(url), "--listen"), "--listen", "256.0.0.1:0")
