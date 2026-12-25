@@ -50,8 +50,8 @@ func TestStoreKeysRoundsByBeaconID(t *testing.T) {
 }
 
 func TestStoreCapacityIs100000(t *testing.T) {
-	if storeCapacity != 100000 {
-		t.Errorf("storeCapacity = %d, want 100000", storeCapacity)
+	if got := NewUpstreams(Config{}).store.capacity; got != 100000 {
+		t.Errorf("store capacity = %d, want 100000", got)
 	}
 }
 

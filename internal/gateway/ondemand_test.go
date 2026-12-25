@@ -116,6 +116,23 @@ func TestRateOneAllowsAtMostTwoRequestsInOneSecond(t *testing.T) {
 	}
 }
 
+// TestStalledOnDemandFetchWritesOneLinePerUpstream ends the whole fetch before the request of the last upstream ends.
+func TestStalledOnDemandFetchWritesOneLinePerUpstream(t *testing.T) {
+	block, release := blockUntil(t, vectorOf(t, "quicknet"))
+	up := newFakeUpstream(t, block)
+	t.Cleanup(release)
+	var logs logBuffer
+	u := newLoggedUpstreams([]string{up.url()}, &logs)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	_, status := u.fetchRound(ctx, chain.Quicknet, 1000)
+
+	if got := count(&logs, "upstream failed"); status != Unavailable || got != 1 {
+		t.Errorf("status = %v, upstream failed lines = %d, want Unavailable, 1", status, got)
+	}
+}
+
 func TestRateZeroAllowsNoFetch(t *testing.T) {
 	up := newFakeUpstream(t, fail500)
 	u, _, _ := onDemandSetup(t, 0, up.url())
@@ -150,6 +167,21 @@ func TestBudgetRefillsWithTime(t *testing.T) {
 	u.Round(context.Background(), chain.Quicknet, 2)
 	clk.Advance(time.Second)
 	u.Round(context.Background(), chain.Quicknet, 3)
+
+	if got := up.hits.Load(); got != 2 {
+		t.Errorf("upstream requests = %d, want 2", got)
+	}
+}
+
+func TestIdleBudgetHoldsOneSecondOfFetches(t *testing.T) {
+	up := newFakeUpstream(t, fail500)
+	u, clk, _ := onDemandSetup(t, 1, up.url())
+
+	u.Round(context.Background(), chain.Quicknet, 1)
+	clk.Advance(time.Hour)
+	for n := uint64(2); n <= 11; n++ {
+		u.Round(context.Background(), chain.Quicknet, n)
+	}
 
 	if got := up.hits.Load(); got != 2 {
 		t.Errorf("upstream requests = %d, want 2", got)

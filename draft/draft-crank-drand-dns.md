@@ -305,6 +305,7 @@ For a TXT query at the round name of a round that is due but that the gateway ca
 * A gateway MUST return NODATA with a negative TTL of 1 second.
   The round can appear at any moment.
 * If the gateway tried to obtain the round and failed for a reason other than "not published", it MUST return SERVFAIL.
+* If the budget for fetches of {{security}} is empty, the gateway SHOULD return SERVFAIL with no try.
 
 ## Latest Names
 

@@ -20,6 +20,7 @@ func TestValidateRejectsAConfigWithoutARequiredValue(t *testing.T) {
 		{"zone", func(c *ZoneConfig) { c.Zone = "" }, "zone"},
 		{"ns", func(c *ZoneConfig) { c.NS = nil }, "NS"},
 		{"soa-rname", func(c *ZoneConfig) { c.SOARname = "" }, "SOA RNAME"},
+		{"listen", func(c *ZoneConfig) { c.Listen = "" }, "listen address"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,6 +59,14 @@ func TestValidateRejectsMalformedNames(t *testing.T) {
 				t.Errorf("error %q does not name %q and the bad value", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateRejectsACommaInANameServer(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.NS = []string{"ns1.example.net,ns2.example.net"}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "comma") {
+		t.Errorf("Validate = %v, want an error that names the comma", err)
 	}
 }
 

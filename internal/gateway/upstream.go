@@ -25,8 +25,12 @@ const (
 	Found Status = iota
 	// NotPublished means the round does not exist yet.
 	NotPublished
-	// Unavailable means the gateway has no round to give. No upstream gave a usable answer,
-	// the budget is empty, the context ended, the wait limit passed, or RoundAt returned an error.
+	// Unavailable means the gateway has no round to give, for one of these reasons:
+	//   - No upstream gave a usable answer.
+	//   - The budget is empty.
+	//   - The context ended, or the wait limit passed.
+	//   - RoundAt returned an error.
+	//   - The number is 0, or it is round 1 of a chained scheme.
 	Unavailable
 )
 
@@ -87,10 +91,13 @@ func NewUpstreams(cfg Config) *Upstreams {
 	for i, base := range cfg.Upstreams {
 		list[i] = strings.TrimRight(base, "/")
 	}
+	// The default transport reads the proxy variables of the environment, and the gateway takes no setting from there.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
 	return &Upstreams{
 		upstreams: list,
 		log:       log,
-		client:    &http.Client{Timeout: requestTimeout, CheckRedirect: rejectRedirect},
+		client:    &http.Client{Timeout: requestTimeout, CheckRedirect: rejectRedirect, Transport: transport},
 		clock:     realClock{},
 		store:     newStore(storeCapacity),
 		preferred: make(map[string]int),
@@ -131,8 +138,8 @@ func (u *Upstreams) fetchRound(ctx context.Context, c chain.Chain, n uint64) (ch
 
 // fetchPath requests public/label from the upstreams in order and keeps the first verified round.
 // The want argument is the requested round number, or 0 when label is latest and no number is requested.
-// A round with another number, a wrong previous signature length or a failed signature check
-// is discarded with one log line, and the next upstream is tried (FR-upstream-4 to FR-upstream-7).
+// It discards a round with another number, a wrong previous signature length or a failed signature check.
+// It writes one log line for that round and tries the next upstream (FR-upstream-4 to FR-upstream-7).
 // With Found, it also returns the index of the upstream that gave the round.
 func (u *Upstreams) fetchPath(ctx context.Context, c chain.Chain, label string, want uint64) (chain.Round, int, Status) {
 	start := u.start(c.ChainHash)
@@ -149,7 +156,8 @@ func (u *Upstreams) fetchPath(ctx context.Context, c chain.Chain, label string, 
 			u.moveStart(c.ChainHash, start, (idx+1)%len(u.upstreams))
 			return chain.Round{}, 0, NotPublished
 		case err != nil:
-			if ctx.Err() != nil {
+			// A canceled fetch is no upstream failure. A fetch that reached its deadline is one.
+			if errors.Is(ctx.Err(), context.Canceled) {
 				return chain.Round{}, 0, Unavailable
 			}
 			u.log.Warn("upstream failed", "upstream", base, "beacon_id", c.BeaconID, "path", label, "error", err)
@@ -195,6 +203,7 @@ func (u *Upstreams) moveStart(chainHash string, from, idx int) {
 }
 
 // get requests public/label from one upstream and decodes the answer. It does not verify the round.
+// It returns errTooEarly for HTTP 425, and another error for a failed request, any other status or a bad body.
 func (u *Upstreams) get(ctx context.Context, base string, c chain.Chain, label string) (chain.Round, error) {
 	url := base + "/" + c.ChainHash + "/public/" + label
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

@@ -31,6 +31,7 @@ func (c *Client) negative(n uint64) error {
 // verifyRecords returns the first TXT record of answer that verifies against the registry key.
 // A want of 0 accepts any round number. Any other want rejects a record with another number.
 // It computes the randomness from the signature and reads no other value from a record.
+//
 // It checks ctx before each record, because an answer can hold hundreds of records and each check costs time.
 // It returns an error that wraps ErrTransport and the context error when ctx ends before a record verifies.
 // It returns an error that wraps ErrInvalid when no record verifies.

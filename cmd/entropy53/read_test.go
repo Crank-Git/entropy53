@@ -213,7 +213,7 @@ func TestDefaultJSONHasPreviousSignature(t *testing.T) {
 	}
 }
 
-func TestGetExitCodes(t *testing.T) {
+func TestGetExitCodeNamesTheCause(t *testing.T) {
 	vectors := loadVectors(t)
 	flip := func(r *chain.Round) { r.Sig[0] ^= 0xff }
 	grace := 11 * time.Second
@@ -333,6 +333,19 @@ func TestUsageErrorWithJSONWritesJSONObject(t *testing.T) {
 	text := "entropy53 get takes 2 argument(s), and got 1."
 	if code != 2 || out != `{"error":"`+text+`"}`+"\n" || errOut != "error: "+text+"\n" {
 		t.Fatalf("got code %d, out %q, errOut %q", code, out, errOut)
+	}
+}
+
+func TestBadFlagWithJSONWritesJSONObject(t *testing.T) {
+	want := `{"error":"flag provided but not defined: -bogus"}` + "\n"
+	for _, args := range [][]string{
+		{"get", "quicknet", "1000", "--json", "--bogus"},
+		{"get", "quicknet", "1000", "--bogus", "--json"},
+	} {
+		code, out, errOut := runCmd(round1000, args...)
+		if code != 2 || out != want || strings.Count(errOut, "flag provided but not defined") != 1 {
+			t.Errorf("%v: got code %d, out %q, errOut %q", args, code, out, errOut)
+		}
 	}
 }
 

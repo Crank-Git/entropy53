@@ -225,7 +225,7 @@ func TestRoundSendsRoundNameWithEDNS1232(t *testing.T) {
 		t.Run(zone, func(t *testing.T) {
 			r := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg { return rcodeReply(req, dns.RcodeSuccess) })
 			c := testClient(t, r.addr, func(cfg *Config) { cfg.Zone = zone })
-			// The empty reply is a negative answer, so only the transport result matters here.
+			// The answer is negative, so only the transport result matters here.
 			if err := roundWithin(t, context.Background(), c, 1000); errors.Is(err, ErrTransport) {
 				t.Fatalf("Round error = %v, want no transport error", err)
 			}
@@ -409,5 +409,61 @@ func TestRoundReturnsErrTransportWhenNothingListens(t *testing.T) {
 	c := testClient(t, addr, nil)
 	if err := roundWithin(t, context.Background(), c, 1000); !errors.Is(err, ErrTransport) {
 		t.Fatalf("Round error = %v, want ErrTransport", err)
+	}
+}
+
+// TestNoGatewayAnswerReturnsErrTransport covers replies that show that no gateway was asked.
+// The clock is past the grace time, so a client that takes one for a negative answer reports the round as withheld.
+func TestNoGatewayAnswerReturnsErrTransport(t *testing.T) {
+	cases := map[string]func(req *dns.Msg) *dns.Msg{
+		"referral": func(req *dns.Msg) *dns.Msg {
+			resp := rcodeReply(req, dns.RcodeSuccess)
+			resp.Ns = []dns.RR{&dns.NS{Hdr: dns.RR_Header{Name: testZone, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60}, Ns: "ns.example.net."}}
+			return resp
+		},
+		"echo of the query": func(req *dns.Msg) *dns.Msg { return req },
+		"another question": func(req *dns.Msg) *dns.Msg {
+			resp := rcodeReply(req, dns.RcodeSuccess)
+			resp.Question[0].Name = "other.example."
+			return resp
+		},
+	}
+	for name, answer := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg { return answer(req) })
+			at := fixedClock(chain.Quicknet.RoundTime(1000).Add(time.Hour))
+			_, err := newTestClient(t, chain.Quicknet, r.addr, at).Round(t.Context(), 1000)
+			if !errors.Is(err, ErrTransport) {
+				t.Errorf("Round error = %v, want ErrTransport", err)
+			}
+		})
+	}
+}
+
+func TestNegativeAnswerWithOtherLetterCaseIsNegative(t *testing.T) {
+	r := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg {
+		resp := rcodeReply(req, dns.RcodeSuccess)
+		resp.Question[0].Name = strings.ToUpper(resp.Question[0].Name)
+		return resp
+	})
+	at := fixedClock(chain.Quicknet.RoundTime(1000))
+	if _, err := newTestClient(t, chain.Quicknet, r.addr, at).Round(t.Context(), 1000); !errors.Is(err, ErrNotPublished) {
+		t.Errorf("Round error = %v, want ErrNotPublished", err)
+	}
+}
+
+// TestQuerySkipsJunkPacketBeforeAnswer covers an attacker who guesses the client port but cannot see the query ID.
+func TestQuerySkipsJunkPacketBeforeAnswer(t *testing.T) {
+	want := vectorTXT(t, "quicknet")
+	r := startRawResolver(t, func(_ string, w dns.ResponseWriter, req *dns.Msg) {
+		id := req.Id + 1
+		// The header announces one question, and the packet holds none.
+		_, _ = w.Write([]byte{byte(id >> 8), byte(id), 0x80, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+		_, _ = w.Write([]byte{1, 2, 3})
+		_ = w.WriteMsg(txtReply(req, want))
+	})
+	rrs, err := queryWithin(t, context.Background(), testClient(t, r.addr, nil), "round.1000.quicknet.beacon.example.")
+	if err != nil || len(rrs) != 1 {
+		t.Errorf("query = %d records, %v; want 1 and no error", len(rrs), err)
 	}
 }

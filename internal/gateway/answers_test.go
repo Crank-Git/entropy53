@@ -1,6 +1,10 @@
 package gateway
 
 import (
+	"errors"
+	"log/slog"
+	"net"
+	"syscall"
 	"testing"
 
 	"github.com/miekg/dns"
@@ -136,4 +140,33 @@ func TestValidRoundAndLatestNamesReturnNoErrorForOtherTypes(t *testing.T) {
 func TestValidRoundNameReturnsSERVFAILForTXTWhenSourceFails(t *testing.T) {
 	addr, _ := newTestServer(t)
 	wantRcode(t, addr, "round.1000.quicknet."+testZone, dns.TypeTXT, dns.RcodeServerFailure)
+}
+
+// failingWriter is a ResponseWriter that fails each write with err.
+type failingWriter struct {
+	remoteWriter
+	err error
+}
+
+func (w *failingWriter) WriteMsg(*dns.Msg) error { return w.err }
+
+func TestFailedAnswerIsLoggedOnlyWhenTheClientIsNotTheCause(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"network": {&net.OpError{Op: "write", Net: "tcp", Err: syscall.ECONNRESET}, 0},
+		"pack":    {errors.New("bad rdata"), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs logBuffer
+			cfg := testConfig(t)
+			cfg.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			w := &failingWriter{remoteWriter{remote: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 1}}, tc.err}
+			newHandler(cfg, &fakeSource{}).ServeDNS(w, new(dns.Msg).SetQuestion(testZone, dns.TypeSOA))
+			if got := count(&logs, "write of a DNS answer failed"); got != tc.want {
+				t.Errorf("log lines = %d, want %d: %s", got, tc.want, logs.String())
+			}
+		})
+	}
 }

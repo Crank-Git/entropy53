@@ -19,8 +19,8 @@ func latestSource(r chain.Round) *fakeSource {
 	return &fakeSource{latestFn: func(chain.Chain) (chain.Round, bool) { return r, true }}
 }
 
-// latestAfter asks for TXT at the latest name when the latest round is quicknet round 1000
-// and the clock stands `after` past the time of round 1000.
+// latestAfter asks for TXT at the latest name when the latest round is quicknet round 1000.
+// The clock stands `after` past the time of round 1000.
 func latestAfter(t *testing.T, after time.Duration) *dns.Msg {
 	t.Helper()
 	v := vectorOf(t, "quicknet")
@@ -199,5 +199,13 @@ func TestLatestAnswerSizeForEachChain(t *testing.T) {
 				t.Errorf("query = %d bytes, answer = %d bytes, want %d and %d", len(wire), n, c.query, c.answer)
 			}
 		})
+	}
+}
+
+func TestLatestTTLIsAtMostThePeriod(t *testing.T) {
+	// The clock stands one hour before round 1000, so the next round time is far away.
+	r := latestAfter(t, -time.Hour)
+	if len(r.Answer) != 1 || r.Answer[0].Header().Ttl != uint32(chain.Quicknet.Period) {
+		t.Errorf("answer = %v, want one record with a TTL of %d", r.Answer, chain.Quicknet.Period)
 	}
 }

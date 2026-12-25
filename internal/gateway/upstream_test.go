@@ -446,6 +446,15 @@ func TestRedirectSendsNoSecondRequest(t *testing.T) {
 	}
 }
 
+// The spec keeps all configuration in flags, and the default transport of Go reads proxy variables.
+func TestUpstreamClientReadsNoProxyVariable(t *testing.T) {
+	u := NewUpstreams(Config{Upstreams: []string{"http://127.0.0.1:1"}})
+	tr, ok := u.client.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Errorf("transport = %T, want an *http.Transport with no Proxy function", u.client.Transport)
+	}
+}
+
 func TestStalledUpstreamTriesNext(t *testing.T) {
 	v := vectorOf(t, "quicknet")
 	release := make(chan struct{})

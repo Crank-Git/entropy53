@@ -122,17 +122,18 @@ func (l *Listeners) Addr() string {
 }
 
 // Run serves queries until ctx ends, then stops both servers and waits for them.
+// It returns nil after a stop that ctx caused. A server that ends on its own stops the other one, and Run returns the cause.
+//
 // After ctx ends, in-flight queries have shutdownDrain to finish. Then Run cancels the Source calls that still wait,
 // and the servers have shutdownClose to close (FR-answers-44).
 // A server that still waits for a Source that ignores its context after shutdownClose does not delay Run.
 // Run writes one log line that names each such server and returns nil, so the process exits within 5 seconds.
-// It returns nil after a stop that ctx caused. A server that ends on its own stops the other one, and Run returns the cause.
 func (l *Listeners) Run(ctx context.Context) error {
 	defer l.cancelQueries()
 	started := make(chan struct{}, 2)
 	notify := func() { started <- struct{}{} }
 	tcp := &dns.Server{Listener: l.tcp, Handler: l.h, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify}
-	udp := &dns.Server{PacketConn: l.udp, Handler: l.udpH, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify}
+	udp := &dns.Server{PacketConn: l.udp, Handler: l.udpH, MsgAcceptFunc: acceptQuery, NotifyStartedFunc: notify, UDPSize: ednsUDPSize}
 	servers := []*dns.Server{tcp, udp}
 	pending := map[*dns.Server]string{tcp: "tcp", udp: "udp"}
 	type endResult struct {
@@ -166,6 +167,9 @@ func (l *Listeners) Run(ctx context.Context) error {
 
 	abandoned, shutErr := l.shutdown(servers)
 	runErr = errors.Join(runErr, shutErr)
+	// When one server fails, the other one can start after shutdown ran. A closed socket ends it.
+	_ = l.tcp.Close()
+	_ = l.udp.Close()
 	// A server that shutdown abandoned can wait on a Source forever, so Run does not wait for it.
 	var unfinished []string
 	for _, s := range servers {

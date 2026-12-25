@@ -6,12 +6,12 @@ This guide shows an operator how to run a gateway for a zone. The examples use t
 
 Each release holds the binaries `entropy53d` and `entropy53` for `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`. The file `SHA256SUMS` lists their checksums.
 
-Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.1` with the release that you install.
+Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.2` with the release that you install.
 
 ```sh
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/entropy53d-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/entropy53-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/SHA256SUMS
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/entropy53d-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/entropy53-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -228,7 +228,7 @@ Answers:
 
 | Message | Level | Meaning |
 |---|---|---|
-| `write of a DNS answer failed` | WARN | The gateway could not send an answer to the field `remote`. One lost answer is normal. A long run of them means a network fault. |
+| `write of a DNS answer failed` | ERROR | The gateway could not build the DNS message for the field `remote`. This message is a bug. File an issue. The gateway writes no line for a network error. |
 | `latest record encode failed` | ERROR | The gateway could not build the record for a `latest` name. The client gets SERVFAIL. This message is a bug. File an issue. |
 | `round record encode failed` | ERROR | The gateway could not build the record for a round name. The client gets SERVFAIL. This message is a bug. File an issue. |
 
@@ -248,7 +248,9 @@ A single `upstream failed` line is normal, because an upstream can fail for a mo
 
 The gateway has these limits. Read them before you rely on a gateway for a draw.
 
-- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway logs `round discarded`, answers SERVFAIL, and `entropy53 get default 1` exits with code 7. Issue #46 tracks the decision.
+- The gateway answers the queries of one TCP connection in order. A query for an old round can wait for the upstreams for 8 seconds with the default list, and each later query on that connection waits too. UDP queries and other connections do not wait.
+- The gateway ignores the proxy variables, for example `HTTPS_PROXY`. It needs a direct connection to each upstream.
+- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway sends no request for it and answers SERVFAIL, and `entropy53 get default 1` exits with code 7. Issue #46 tracks the decision.
 - A resolver can delay a round that you pin before its round time. The gateway answers NODATA before the round time. A resolver with `cache-min-negative-ttl` set above the TTL of that answer keeps the NODATA for that time. We measured Unbound 1.26.2 with `cache-min-negative-ttl: 30`. A first query 4 seconds before the round time got NODATA. The record arrived 26 seconds after the round time, which is 30 seconds after the first query. The default Unbound setting is 0 and adds no delay.
 
 ## Limits of the threat model

@@ -89,6 +89,15 @@ func TestRoundAtWithoutZoneOffsetExitsTwo(t *testing.T) {
 	}
 }
 
+// time.Parse accepts both forms, and RFC 3339 allows neither.
+func TestRoundAtRejectsFormsOutsideRFC3339(t *testing.T) {
+	for _, in := range []string{"2026-12-01T8:00:00Z", "2026-12-01T18:00:00,5Z"} {
+		if code, out, errOut := runCmd(beforeAll, "round-at", "quicknet", in); code != 2 || out != "" || !strings.Contains(errOut, "RFC 3339") {
+			t.Errorf("%s: got code %d, out %q, errOut %q", in, code, out, errOut)
+		}
+	}
+}
+
 func TestRoundAtUnknownChainListsKnownChains(t *testing.T) {
 	code, out, errOut := runCmd(beforeAll, "round-at", "x", "2026-12-01T18:00:00Z")
 	want := "error: unknown chain \"x\". Known chains: quicknet, default, evmnet.\n"
@@ -171,12 +180,21 @@ func TestFailedWriteToStandardOutputExitsOne(t *testing.T) {
 	addr := okGateway(t)
 	latestAddr := startGateway(t, vectorGateway{vectors: loadVectors(t), hasLatest: true})
 	cases := map[string][]string{
+		"--version":  {"--version"},
 		"chains":     {"chains"},
 		"round-at":   {"round-at", "quicknet", "2026-12-01T18:00:00Z"},
 		"get":        append([]string{"get", "quicknet", "1000"}, gatewayArgs(addr)...),
 		"get --json": append([]string{"get", "quicknet", "1000", "--json"}, gatewayArgs(addr)...),
 		"latest":     append([]string{"latest", "quicknet"}, gatewayArgs(latestAddr)...),
 	}
+	// The error line of the command comes before the line of the failed write.
+	t.Run("error with --json", func(t *testing.T) {
+		var e bytes.Buffer
+		code := runWith([]string{"get", "quicknet", "0", "--zone", "z", "--json"}, failWriter{}, &e, fixedNow(round1000))
+		if code != 1 || !strings.HasSuffix(e.String(), "error: cannot write to standard output (broken pipe).\n") {
+			t.Fatalf("got code %d, errOut %q", code, e.String())
+		}
+	})
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			var e bytes.Buffer

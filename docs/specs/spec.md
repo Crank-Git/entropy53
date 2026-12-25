@@ -511,3 +511,6 @@ No item blocks approval.
 - 2026-11-06: The maintainer ruled on #46. The record layout stays, and round 1 of `default` is not served, because its previous signature has 32 bytes. Goal 1, FR-record-8 and the Internet-Draft state the exception. The maintainer also supplied the Internet-Draft author block.
 - 2026-11-06: The gateway answers an EDNS version above 0 with BADVERS, as RFC 6891 requires.
 - 2026-11-21: The maintainer ruled that `README.md` opens with `Why entropy53` and uses the maintainer voice, not STE. FR-interop-14 now puts the pin-a-round procedure in the section after `Why entropy53`. `cmd/entropy53/readme_test.go` checks that order.
+- 2026-12-25: The maintainer approved the upstream rules in #88. The follower retries while it is behind. HTTP 425 moves the preferred upstream to the next one. The gateway follows no HTTP redirect.
+- 2026-12-25: The maintainer approved the protocol rules in #88. A signature has one valid encoding. The gateway answers a query with more than one question with a header only. A TCP client has 2 seconds to read an answer. An answer section with only alias records is a negative answer.
+- 2026-12-25: The maintainer approved the rule changes in #89. A negative TTL can end up to 1 second after the round time, because it is rounded up. The Internet-Draft asks for SERVFAIL with no try when the fetch budget is empty.

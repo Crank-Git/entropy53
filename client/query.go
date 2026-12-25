@@ -2,9 +2,11 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/miekg/dns"
 )
@@ -36,10 +38,13 @@ func (c *Client) query(ctx context.Context, name string) ([]dns.RR, error) {
 	}
 	switch r.Rcode {
 	case dns.RcodeSuccess, dns.RcodeNameError:
-		if onlyAliases(r.Answer) {
-			return nil, nil
+		if !onlyAliases(r.Answer) {
+			return r.Answer, nil
 		}
-		return r.Answer, nil
+		if err := checkNegative(m, r); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrTransport, err)
+		}
+		return nil, nil
 	default:
 		name, ok := dns.RcodeToString[r.Rcode]
 		if !ok {
@@ -58,7 +63,28 @@ func onlyAliases(answer []dns.RR) bool {
 	})
 }
 
+// checkNegative returns an error when r, which holds no TXT record, is not an answer to the query m.
+// No signature covers a negative answer, so a broken resolver could otherwise make a published round look withheld.
+func checkNegative(m, r *dns.Msg) error {
+	if !r.Response || len(r.Question) != 1 {
+		return errors.New("the resolver returned no answer to the query")
+	}
+	sent, got := m.Question[0], r.Question[0]
+	if !strings.EqualFold(got.Name, sent.Name) || got.Qtype != sent.Qtype || got.Qclass != sent.Qclass {
+		return errors.New("the resolver answered another question")
+	}
+	has := func(t uint16) bool {
+		return slices.ContainsFunc(r.Ns, func(rr dns.RR) bool { return rr.Header().Rrtype == t })
+	}
+	// RFC 2308 section 2.2 separates a referral from NODATA: a referral has NS records and no SOA.
+	if r.Rcode == dns.RcodeSuccess && has(dns.TypeNS) && !has(dns.TypeSOA) {
+		return errors.New("the resolver returned a referral")
+	}
+	return nil
+}
+
 // exchange sends m to the resolver over network ("udp" or "tcp") and returns the answer.
+// With an error, it can also return the header of an answer that does not parse.
 // A cancel or a deadline of ctx closes the connection, because the library reads ctx.Deadline only.
 func (c *Client) exchange(ctx context.Context, network string, m *dns.Msg) (*dns.Msg, error) {
 	// The library read timeout defaults to 2 seconds, so the client sets its own limit.
@@ -71,5 +97,10 @@ func (c *Client) exchange(ctx context.Context, network string, m *dns.Msg) (*dns
 	stop := context.AfterFunc(ctx, func() { _ = co.Close() })
 	defer stop()
 	r, _, err := cl.ExchangeWithConnContext(context.Background(), m, co)
+	// The library stops at the first packet that does not parse, even with a wrong ID.
+	// An attacker who cannot see the query can send such a packet, and the real answer can still follow it.
+	for network == "udp" && (errors.Is(err, dns.ErrShortRead) || r != nil && r.Id != m.Id) {
+		r, err = co.ReadMsg()
+	}
 	return r, err
 }
