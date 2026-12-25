@@ -9,11 +9,16 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.org/x/net/netutil"
 )
 
 // tcpWriteTimeout is the longest time that one TCP answer waits for the client to read.
 // dns.Server documents a WriteTimeout and does not apply it.
 const tcpWriteTimeout = 2 * time.Second
+
+// maxTCPConns is the number of TCP connections that can be open at the same time.
+// Without a limit, open connections can use each file descriptor, and the gateway then cannot reach an upstream.
+const maxTCPConns = 1024
 
 // deadlineListener gives each accepted connection a deadline for each write.
 // Without one, a client that never reads holds the connection, its goroutine and its file descriptor.
@@ -84,7 +89,8 @@ func NewListeners(cfg ZoneConfig, src Source) (*Listeners, error) {
 	if cfg.UDPRate > 0 {
 		udpH = &limitHandler{limit: newUDPLimit(cfg.UDPRate, udpLimitCapacity, realClock{}), next: h}
 	}
-	return &Listeners{tcp: &deadlineListener{Listener: tcp, timeout: tcpWriteTimeout}, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
+	limited := &deadlineListener{Listener: netutil.LimitListener(tcp, maxTCPConns), timeout: tcpWriteTimeout}
+	return &Listeners{tcp: limited, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
 }
 
 // maxBindAttempts is the number of times that bindPair tries a port that the OS assigns.

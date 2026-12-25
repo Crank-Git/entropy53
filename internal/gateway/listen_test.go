@@ -191,3 +191,54 @@ func TestRunReturnsWhenASocketIsClosedBeforeItStarts(t *testing.T) {
 		}
 	}
 }
+
+// TestTCPConnectionsStopAtLimit takes connections from the listener itself, because the read timeout of a server closes idle ones.
+func TestTCPConnectionsStopAtLimit(t *testing.T) {
+	l, err := NewListeners(testConfig(t), &fakeSource{})
+	if err != nil {
+		t.Fatalf("NewListeners: %v", err)
+	}
+	t.Cleanup(func() { _, _ = l.tcp.Close(), l.udp.Close() })
+	accepted := make(chan net.Conn, 1025)
+	go func() {
+		for {
+			c, err := l.tcp.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	dial := func() {
+		c, err := net.DialTimeout("tcp", l.Addr(), dnsWait)
+		if err != nil {
+			t.Fatalf("Dial: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+	}
+	next := func(wait time.Duration) net.Conn {
+		select {
+		case c := <-accepted:
+			t.Cleanup(func() { _ = c.Close() })
+			return c
+		case <-time.After(wait):
+			return nil
+		}
+	}
+	var last net.Conn
+	for n := 1; n <= 1024; n++ {
+		dial()
+		if last = next(dnsWait); last == nil {
+			t.Fatalf("the listener did not accept connection %d", n)
+		}
+	}
+
+	dial()
+	if next(100*time.Millisecond) != nil {
+		t.Fatal("the listener accepted connection 1025 with 1024 open")
+	}
+	_ = last.Close()
+	if next(dnsWait) == nil {
+		t.Error("the listener accepted no connection after one closed")
+	}
+}

@@ -156,7 +156,7 @@ Verified against: live `api.drand.sh` on 2026-11-06, and https://docs.drand.love
 - An upstream returns junk JSON: the gateway treats this as a failure and tries the next upstream.
 - An upstream returns a very large body: the gateway stops at 4096 bytes and treats this as a failure.
 - A random-number query flood for old rounds: the budget holds, and excess queries receive `Unavailable`.
-- A chain halts: the follower enters the behind state. `latest` continues to return the highest verified round, and the client library reports it as stale.
+- A chain halts: the follower enters the behind state. `latest` continues to return the highest verified round, and the client library reports it as stale. A fetch for a due round returns `Unavailable`.
 - The gateway starts with an empty store: `Latest` returns false until the first follower success.
 
 ## Acceptance criteria

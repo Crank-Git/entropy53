@@ -99,8 +99,11 @@ func exitCode(err error) int {
 		return exitWithheld
 	case errors.Is(err, client.ErrInvalid):
 		return exitInvalid
-	default:
+	case errors.Is(err, client.ErrTransport):
 		return exitTransport
+	default:
+		// Each error that follows a query wraps one of the values above, so this one is an argument error.
+		return usageExit
 	}
 }
 

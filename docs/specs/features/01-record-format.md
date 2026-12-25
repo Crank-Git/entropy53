@@ -167,6 +167,7 @@ type Body struct {
 
 func Encode(c chain.Chain, b Body) ([]byte, error)
 func Decode(c chain.Chain, raw []byte) (Body, error)
+func CheckNumber(c chain.Chain, n uint64) error
 func ToStrings(raw []byte) []string
 func FromStrings(strs []string) ([]byte, error)
 ```

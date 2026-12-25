@@ -358,3 +358,11 @@ func TestNotPublishedErrorOmitsTimeBeyondYear9999(t *testing.T) {
 		t.Fatalf("got code %d, out %q, errOut %q", code, out, errOut)
 	}
 }
+
+func TestGetDefaultRoundOneIsUsageError(t *testing.T) {
+	addr := okGateway(t)
+	code, out, errOut := runCmd(round1000, append([]string{"get", "default", "1"}, gatewayArgs(addr)...)...)
+	if code != 2 || out != "" || !strings.Contains(errOut, "round 1 of default") {
+		t.Errorf("got code %d, out %q, errOut %q; want code 2 and a message that names the round", code, out, errOut)
+	}
+}
