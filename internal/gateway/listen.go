@@ -11,6 +11,43 @@ import (
 	"github.com/miekg/dns"
 )
 
+// tcpWriteTimeout is the longest time that one TCP answer waits for the client to read.
+// dns.Server documents a WriteTimeout and does not apply it.
+const tcpWriteTimeout = 2 * time.Second
+
+// deadlineListener gives each accepted connection a deadline for each write.
+// Without one, a client that never reads holds the connection, its goroutine and its file descriptor.
+type deadlineListener struct {
+	net.Listener
+	timeout time.Duration
+}
+
+func (l *deadlineListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &deadlineConn{Conn: c, timeout: l.timeout}, nil
+}
+
+type deadlineConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+// Write writes b before the deadline. A failed write can leave a part of an answer on the stream, so it closes the connection.
+func (c *deadlineConn) Write(b []byte) (int, error) {
+	err := c.SetWriteDeadline(time.Now().Add(c.timeout))
+	if err != nil {
+		return 0, err
+	}
+	n, err := c.Conn.Write(b)
+	if err != nil {
+		_ = c.Close()
+	}
+	return n, err
+}
+
 // Listeners serves the zone over UDP and TCP on one port.
 type Listeners struct {
 	tcp net.Listener
@@ -47,7 +84,7 @@ func NewListeners(cfg ZoneConfig, src Source) (*Listeners, error) {
 	if cfg.UDPRate > 0 {
 		udpH = &limitHandler{limit: newUDPLimit(cfg.UDPRate, udpLimitCapacity, realClock{}), next: h}
 	}
-	return &Listeners{tcp: tcp, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
+	return &Listeners{tcp: &deadlineListener{Listener: tcp, timeout: tcpWriteTimeout}, udp: udp, h: h, udpH: udpH, clock: realClock{}, cancelQueries: cancelQueries}, nil
 }
 
 // maxBindAttempts is the number of times that bindPair tries a port that the OS assigns.
