@@ -198,13 +198,15 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 <li>FR-client-15 — <code>Latest</code> returns <code>ErrStale</code> with the verified round when the round is more than 2 rounds older than the current round.
 </li>
-<li>FR-client-16 — The client library sends no request to any destination other than the selected resolver.
+<li>FR-client-16 — The client library sends no request to any destination other than the selected resolver, except the lookup of FR-client-20.
 </li>
 <li>FR-client-17 — <code>Config.Clock</code> replaces the system clock for tests.
 </li>
 <li>FR-client-18 — A <code>Round</code> call with <code>n</code> outside the valid range returns an argument error and sends no query.
 </li>
 <li>FR-client-19 — The client library treats an answer section with only CNAME and DNAME records as a negative answer.
+</li>
+<li>FR-client-20 — When <code>Config.Resolver</code> holds a host name, the client library looks up that name through the system resolver.
 </li>
 </ul>
 <h3 id="client-library-user-flows">User flows</h3>
@@ -325,6 +327,12 @@ func (c *Client) Latest(ctx context.Context) (Round, error)</code></pre>
 <p><code>github.com/miekg/dns</code> v1.1.73 is the query library, because <code>net.Resolver.LookupTXT</code> cannot separate NODATA from other results for this purpose. A worker confirms <code>dns.ClientConfigFromFile</code> with <code>go doc</code> before use.</p>
 <h3 id="client-library-edge-cases-failures">Edge cases &amp; failures</h3>
 <ul>
+<li>Round 1 of <code>default</code> in <code>Round</code>: an argument error, because it is outside the valid range (FR-record-8).
+</li>
+<li>A halted chain in <code>Round</code>: the gateway returns SERVFAIL for a due round, so the error is <code>ErrTransport</code> and not <code>ErrWithheld</code>.
+</li>
+<li><code>Config.Resolver</code> with an IP address: the client library sends no lookup.
+</li>
 <li>A resolver with no EDNS support: the client library accepts the answer. Answers usually fit in 512 octets.
 </li>
 <li>A <code>default</code> record with its two strings split at a different position: <code>FromStrings</code> accepts the record.

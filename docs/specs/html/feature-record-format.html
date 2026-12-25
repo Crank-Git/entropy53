@@ -326,6 +326,7 @@ type Body struct {
 
 func Encode(c chain.Chain, b Body) ([]byte, error)
 func Decode(c chain.Chain, raw []byte) (Body, error)
+func CheckNumber(c chain.Chain, n uint64) error
 func ToStrings(raw []byte) []string
 func FromStrings(strs []string) ([]byte, error)</code></pre>
 <p>External: <code>github.com/drand/drand/v2/crypto</code> v2.1.8, functions <code>SchemeFromName</code>, <code>Scheme.VerifyBeacon</code> and <code>RandomnessFromSignature</code>. Verified against: https://pkg.go.dev/github.com/drand/drand/v2/crypto (v2.1.8, retrieved 2026-11-06), plus a spike that verified real round 1000 on all three chains.</p>

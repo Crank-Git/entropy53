@@ -689,6 +689,8 @@ docs/operator-guide.md operator guide</code></pre>
 </li>
 <li>2026-12-25: The maintainer approved the rule changes in #89. A negative TTL can end up to 1 second after the round time, because it is rounded up. The Internet-Draft asks for SERVFAIL with no try when the fetch budget is empty.
 </li>
+<li>2026-12-25: The maintainer ruled on the last four findings of the Go review. The gateway holds at most 1024 TCP connections open. A due round of a halted chain gets SERVFAIL, and the spec no longer promises NODATA for it. The client library rejects round 1 of <code>default</code> with an argument error. A host name in <code>--resolver</code> stays valid, and the system resolver looks it up.
+</li>
 </ul><nav class="pager">
 <span></span>
 <a href="html/page-threat-model.html">Threat model &rarr;</a>
