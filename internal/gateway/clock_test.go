@@ -58,6 +58,23 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.timers = pending
 }
 
+// set moves the clock to now and fires no timer. A real timer also ignores a step of the system clock.
+func (c *fakeClock) set(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = now
+}
+
+// fireNext fires the pending timers and leaves the clock where it is.
+func (c *fakeClock) fireNext() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, t := range c.timers {
+		t.ch <- c.now
+	}
+	c.timers = nil
+}
+
 // waitTimers blocks until at least n timers are pending.
 func (c *fakeClock) waitTimers(n int) {
 	c.mu.Lock()

@@ -409,6 +409,26 @@ func TestRequestTimeoutIs2Seconds(t *testing.T) {
 	}
 }
 
+// TestRedirectSendsNoSecondRequest covers an upstream that names a host inside the network of the gateway.
+func TestRedirectSendsNoSecondRequest(t *testing.T) {
+	v := vectorOf(t, "quicknet")
+	inside := newFakeUpstream(t, serveRound(v))
+	first := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, inside.url()+"/admin", http.StatusFound)
+	})
+	second := newFakeUpstream(t, serveRound(v))
+	u := NewUpstreams(Config{Upstreams: []string{first.url(), second.url()}})
+
+	_, status := u.fetchRound(context.Background(), chain.Quicknet, v.Round)
+
+	if status != Found || second.hits.Load() != 1 {
+		t.Errorf("status = %v, second hits = %d, want Found, 1", status, second.hits.Load())
+	}
+	if paths := inside.requestPaths(); len(paths) != 0 {
+		t.Errorf("requests to the redirect target = %v, want none", paths)
+	}
+}
+
 func TestStalledUpstreamTriesNext(t *testing.T) {
 	v := vectorOf(t, "quicknet")
 	release := make(chan struct{})
@@ -544,7 +564,7 @@ func TestBadSignatureDoesNotMoveUpstreamOrder(t *testing.T) {
 	first := newFakeUpstream(t, serveRound(badSignature(v)))
 	second := newFakeUpstream(t, serveRound(badSignature(v)))
 	u := NewUpstreams(Config{Upstreams: []string{first.url(), second.url()}})
-	u.setStart(chain.Quicknet.ChainHash, 1)
+	u.moveStart(chain.Quicknet.ChainHash, 0, 1)
 
 	u.fetchRound(context.Background(), chain.Quicknet, v.Round)
 
@@ -571,7 +591,7 @@ func TestFetchPathWithNoRequestedNumberKeepsVerifiedRound(t *testing.T) {
 	up := newFakeUpstream(t, serveRound(v))
 	u := NewUpstreams(Config{Upstreams: []string{up.url()}})
 
-	got, status := u.fetchPath(context.Background(), chain.Quicknet, "latest", 0)
+	got, _, status := u.fetchPath(context.Background(), chain.Quicknet, "latest", 0)
 
 	_, ok := u.store.get("quicknet", v.Round)
 	want := "/" + chain.Quicknet.ChainHash + "/public/latest"
@@ -586,7 +606,7 @@ func TestFetchPathRejectsRoundZeroInBody(t *testing.T) {
 	up := newFakeUpstream(t, serveRound(v))
 	u := NewUpstreams(Config{Upstreams: []string{up.url()}})
 
-	_, status := u.fetchPath(context.Background(), chain.Quicknet, "latest", 0)
+	_, _, status := u.fetchPath(context.Background(), chain.Quicknet, "latest", 0)
 
 	if _, ok := u.store.get("quicknet", 0); ok || status != Unavailable {
 		t.Errorf("stored = %v, status = %v, want false, Unavailable", ok, status)
