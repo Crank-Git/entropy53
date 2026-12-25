@@ -31,7 +31,7 @@ Each rule below protects a claim in `docs/specs/pages/threat-model.md`. A change
 
 - A future round returns NODATA, never NXDOMAIN. A resolver can extend NXDOMAIN to all names below it (RFC 8020).
 - An empty non-terminal returns NODATA, never NXDOMAIN. A QNAME-minimizing resolver asks for that name first.
-- The negative TTL of a future round is `clamp(ceil(RoundTime(n) - now), 1, 300)`. It must not extend past the round time.
+- The negative TTL of a future round is `clamp(ceil(RoundTime(n) - now), 1, 300)`. It must not extend past the round time by 1 second or more.
 - A future round causes no upstream request.
 - The SOA TTL and the SOA MINIMUM both carry the computed negative TTL (RFC 2308 section 3).
 - The client library has no fallback transport. See `docs/adr/0001-no-client-fallback.md`.

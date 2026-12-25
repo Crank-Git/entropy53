@@ -149,7 +149,7 @@ sequenceDiagram
 ```
 
 1. At each early query, the gateway returns NODATA.
-2. The TTL never extends past the round time, because the TTL is at most the time left.
+2. The TTL extends past the round time by less than 1 second, because the TTL is the time left, rounded up.
 3. After the round time, the first query reaches the gateway.
 4. Later queries stop at the resolver cache for up to 86400 seconds.
 
