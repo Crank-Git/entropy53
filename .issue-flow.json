@@ -21,10 +21,10 @@
   "practices": {
     "tdd": true,
     "ddd": true,
-    "e2e": "none",
+    "e2e": "user-facing",
     "coverage": null,
-    "commitStyle": "conventional",
+    "commitStyle": "conventional, including pull request titles",
     "docs": "public-api"
   },
-  "notes": "The operator chose to rely on auto permission mode instead of git and gh allow-list entries. Three workers is the operator's machine limit. The spec interop tests in Epic 5 are the end-to-end suite."
+  "notes": "The operator chose to rely on auto permission mode instead of git and gh allow-list entries. Auto mode can refuse to merge a pull request that no person approved, and a value in this file does not count as consent. At the start of an unattended run, remind the operator of this. If the operator consents, the operator says in the session that the agent may merge without review for that run. Three workers is the operator's machine limit. The spec interop tests in Epic 5 are the end-to-end suite."
 }
