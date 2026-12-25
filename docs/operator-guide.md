@@ -6,12 +6,12 @@ This guide shows an operator how to run a gateway for a zone. The examples use t
 
 Each release holds the binaries `entropy53d` and `entropy53` for `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`. The file `SHA256SUMS` lists their checksums.
 
-Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.0` with the release that you install.
+Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.1` with the release that you install.
 
 ```sh
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.0/entropy53d-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.0/entropy53-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.0/SHA256SUMS
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/entropy53d-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/entropy53-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.1/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
