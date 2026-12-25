@@ -34,10 +34,11 @@ This feature set gives an integrator one call that returns a verified round or a
 - FR-client-13 — The client library returns `ErrWithheld` for a negative answer at or after the round time plus the grace time.
 - FR-client-14 — The client library returns `ErrTransport` for SERVFAIL, REFUSED, a timeout or a network failure.
 - FR-client-15 — `Latest` returns `ErrStale` with the verified round when the round is more than 2 rounds older than the current round.
-- FR-client-16 — The client library sends no request to any destination other than the selected resolver.
+- FR-client-16 — The client library sends no request to any destination other than the selected resolver, except the lookup of FR-client-20.
 - FR-client-17 — `Config.Clock` replaces the system clock for tests.
 - FR-client-18 — A `Round` call with `n` outside the valid range returns an argument error and sends no query.
 - FR-client-19 — The client library treats an answer section with only CNAME and DNAME records as a negative answer.
+- FR-client-20 — When `Config.Resolver` holds a host name, the client library looks up that name through the system resolver.
 
 ## User flows
 
@@ -168,6 +169,9 @@ Errors wrap these values, so `errors.Is` works.
 
 ## Edge cases & failures
 
+- Round 1 of `default` in `Round`: an argument error, because it is outside the valid range (FR-record-8).
+- A halted chain in `Round`: the gateway returns SERVFAIL for a due round, so the error is `ErrTransport` and not `ErrWithheld`.
+- `Config.Resolver` with an IP address: the client library sends no lookup.
 - A resolver with no EDNS support: the client library accepts the answer. Answers usually fit in 512 octets.
 - A `default` record with its two strings split at a different position: `FromStrings` accepts the record.
 - A TXT record with a valid round for another number in `Round`: `ErrInvalid`.

@@ -338,7 +338,7 @@ type Source interface {
 </li>
 <li>A random-number query flood for old rounds: the budget holds, and excess queries receive <code>Unavailable</code>.
 </li>
-<li>A chain halts: the follower enters the behind state. <code>latest</code> continues to return the highest verified round, and the client library reports it as stale.
+<li>A chain halts: the follower enters the behind state. <code>latest</code> continues to return the highest verified round, and the client library reports it as stale. A fetch for a due round returns <code>Unavailable</code>.
 </li>
 <li>The gateway starts with an empty store: <code>Latest</code> returns false until the first follower success.
 </li>

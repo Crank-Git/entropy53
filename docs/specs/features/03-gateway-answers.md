@@ -43,7 +43,7 @@ That statement holds after publication. This feature adds the rules for the time
 - FR-answers-11 — The TTL of that record is 86400 seconds.
 - FR-answers-12 — The gateway returns NODATA for a round name with a round number above the current round.
 - FR-answers-13 — The TTL of that NODATA answer is `clamp(ceil(RoundTime(n) - now), 1, 300)`.
-- FR-answers-14 — The gateway returns NODATA with a TTL of 1 for a round name that is due but not yet available from an upstream.
+- FR-answers-14 — The gateway returns NODATA with a TTL of 1 for the round name of a due round when an upstream returns HTTP 425.
 - FR-answers-15 — The gateway returns SERVFAIL when an on-demand fetch returns `Unavailable`.
 - FR-answers-16 — The gateway sends no upstream request for a round number above the current round.
 
@@ -84,6 +84,7 @@ That statement holds after publication. This feature adds the rules for the time
 - FR-answers-47 — The gateway returns BADVERS for a query with an OPT record of an EDNS version above 0, with an OPT record of version 0 and no answer record (RFC 6891 section 6.1.3).
 - FR-answers-48 — The gateway answers a query with more than one question with only a DNS header, with no OPT record.
 - FR-answers-49 — The gateway closes a TCP connection when the client does not read an answer for 2 seconds.
+- FR-answers-50 — The gateway holds at most 1024 TCP connections open.
 
 ### Rate limit
 
@@ -247,7 +248,9 @@ External interfaces:
 - `ROUND.1000.QuickNet.<zone>` returns a TXT record with the original letter case in the question.
 - A label with a value that overflows uint64 returns NXDOMAIN.
 - A query with a future round at the moment of its round time returns NODATA with a TTL of 1.
-- An upstream that is behind the clock returns HTTP 425 for a due round. The gateway returns NODATA with a TTL of 1.
+- An upstream with a clock that is behind can return HTTP 425 for a due round. The gateway then returns NODATA with a TTL of 1.
+- A chain halts: an upstream returns an error other than HTTP 425 for a due round, for example HTTP 500. The gateway cannot separate this from a failed upstream, so it returns SERVFAIL.
+- A client opens connection 1025: the connection waits until another one closes.
 - A round in the store for a chain that is no longer configured stays unreachable, because the store is empty after each restart.
 
 ## Acceptance criteria

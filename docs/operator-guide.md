@@ -6,12 +6,12 @@ This guide shows an operator how to run a gateway for a zone. The examples use t
 
 Each release holds the binaries `entropy53d` and `entropy53` for `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`. The file `SHA256SUMS` lists their checksums.
 
-Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.2` with the release that you install.
+Download one binary of each kind and `SHA256SUMS` from the release page. Replace `v0.1.3` with the release that you install.
 
 ```sh
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/entropy53d-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/entropy53-linux-amd64
-curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.2/SHA256SUMS
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.3/entropy53d-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.3/entropy53-linux-amd64
+curl -fLO https://github.com/Crank-Git/entropy53/releases/download/v0.1.3/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -195,7 +195,7 @@ dig TXT round.1000.quicknet.beacon.example
 entropy53 get quicknet 1000 --zone beacon.example
 ```
 
-Without `--resolver`, the CLI uses the system resolver. Add `--resolver <host:port>` to select another resolver.
+Without `--resolver`, the CLI uses the system resolver. Add `--resolver <host:port>` to select another resolver. If the host is a name, the CLI asks the system resolver for its address. To avoid that query, use an IP address.
 
 Exit codes of `entropy53 get`:
 
@@ -249,8 +249,10 @@ A single `upstream failed` line is normal, because an upstream can fail for a mo
 The gateway has these limits. Read them before you rely on a gateway for a draw.
 
 - The gateway answers the queries of one TCP connection in order. A query for an old round can wait for the upstreams for 8 seconds with the default list, and each later query on that connection waits too. UDP queries and other connections do not wait.
+- The gateway holds at most 1024 TCP connections open. A client that holds all of them delays the TCP queries of other clients. UDP queries do not wait.
+- When a chain halts, a round that is due and that the gateway does not hold gets SERVFAIL. The gateway cannot separate a halted chain from a failed upstream. `entropy53 get` then exits with code 7 and not with code 4.
 - The gateway ignores the proxy variables, for example `HTTPS_PROXY`. It needs a direct connection to each upstream.
-- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway sends no request for it and answers SERVFAIL, and `entropy53 get default 1` exits with code 7. Issue #46 tracks the decision.
+- Round 1 of the `default` chain does not work. The previous signature of that round has 32 bytes, and the record layout of the chain holds 96 bytes. The gateway sends no request for it and answers SERVFAIL. `entropy53 get default 1` sends no query and exits with code 2. Issue #46 holds the decision.
 - A resolver can delay a round that you pin before its round time. The gateway answers NODATA before the round time. A resolver with `cache-min-negative-ttl` set above the TTL of that answer keeps the NODATA for that time. We measured Unbound 1.26.2 with `cache-min-negative-ttl: 30`. A first query 4 seconds before the round time got NODATA. The record arrived 26 seconds after the round time, which is 30 seconds after the first query. The default Unbound setting is 0 and adds no delay.
 
 ## Limits of the threat model

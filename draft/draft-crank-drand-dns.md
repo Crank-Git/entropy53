@@ -292,7 +292,7 @@ For a TXT query at the round name of a future round, which is a round number abo
   NXDOMAIN states that the name does not exist, and it also covers every name below it ({{RFC8020}}).
   NODATA applies to the TXT type at that exact name only ({{Section 2.2 of RFC2308}}).
 * The negative TTL MUST be the number of seconds from now to the round time, rounded up and limited to the range 1 to 300.
-  The TTL then never extends past the round time, so a client that polls early receives the round when it appears.
+  The TTL then extends past the round time by less than 1 second, so a client that polls early receives the round soon after it appears.
   The limit of 300 seconds bounds the cost of a clock error.
 * A gateway SHOULD send no request to any upstream for a future round.
   A query for a future round then costs arithmetic only.

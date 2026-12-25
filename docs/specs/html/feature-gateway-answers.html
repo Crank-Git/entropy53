@@ -201,7 +201,7 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 <li>FR-answers-13 — The TTL of that NODATA answer is <code>clamp(ceil(RoundTime(n) - now), 1, 300)</code>.
 </li>
-<li>FR-answers-14 — The gateway returns NODATA with a TTL of 1 for a round name that is due but not yet available from an upstream.
+<li>FR-answers-14 — The gateway returns NODATA with a TTL of 1 for the round name of a due round when an upstream returns HTTP 425.
 </li>
 <li>FR-answers-15 — The gateway returns SERVFAIL when an on-demand fetch returns <code>Unavailable</code>.
 </li>
@@ -270,6 +270,8 @@ body.rv-open .layout { padding-right:21rem; }
 <li>FR-answers-48 — The gateway answers a query with more than one question with only a DNS header, with no OPT record.
 </li>
 <li>FR-answers-49 — The gateway closes a TCP connection when the client does not read an answer for 2 seconds.
+</li>
+<li>FR-answers-50 — The gateway holds at most 1024 TCP connections open.
 </li>
 </ul>
 <h4 id="gateway-answers-rate-limit">Rate limit</h4>
@@ -443,7 +445,11 @@ beacon.example. 300 IN SOA ns1.example.net. hostmaster.example.com. 1 3600 600 6
 </li>
 <li>A query with a future round at the moment of its round time returns NODATA with a TTL of 1.
 </li>
-<li>An upstream that is behind the clock returns HTTP 425 for a due round. The gateway returns NODATA with a TTL of 1.
+<li>An upstream with a clock that is behind can return HTTP 425 for a due round. The gateway then returns NODATA with a TTL of 1.
+</li>
+<li>A chain halts: an upstream returns an error other than HTTP 425 for a due round, for example HTTP 500. The gateway cannot separate this from a failed upstream, so it returns SERVFAIL.
+</li>
+<li>A client opens connection 1025: the connection waits until another one closes.
 </li>
 <li>A round in the store for a chain that is no longer configured stays unreachable, because the store is empty after each restart.
 </li>

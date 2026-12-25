@@ -123,6 +123,7 @@ The round numbers, times and values above are real results from the `quicknet` p
 - `chains` needs no network.
 - `get` and `latest` require `--zone`.
 - If `--resolver` is absent, the CLI uses the system resolver.
+- If `--resolver` holds a host name, the system resolver supplies the address (FR-client-20).
 - A time without a zone offset fails as a usage error, because a local time can change the round.
 - A time before the genesis of the chain fails as a usage error.
 

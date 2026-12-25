@@ -467,3 +467,34 @@ func TestQuerySkipsJunkPacketBeforeAnswer(t *testing.T) {
 		t.Errorf("query = %d records, %v; want 1 and no error", len(rrs), err)
 	}
 }
+
+// TestResolverHostNameLookupHoldsNoRoundName covers the one request that does not go to the selected resolver (FR-client-20).
+func TestResolverHostNameLookupHoldsNoRoundName(t *testing.T) {
+	want := vectorTXT(t, "quicknet")
+	selected := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg { return txtReply(req, want) })
+	system := startResolver(t, func(_ string, req *dns.Msg) *dns.Msg {
+		resp := rcodeReply(req, dns.RcodeSuccess)
+		if q := req.Question[0]; q.Qtype == dns.TypeA {
+			resp.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(127, 0, 0, 1)}}
+		}
+		return resp
+	})
+	_, port, _ := net.SplitHostPort(selected.addr)
+	c := testClient(t, net.JoinHostPort("resolver.example.", port), nil)
+	c.dialer = &net.Dialer{Resolver: &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, network, system.addr)
+	}}}
+
+	if err := roundWithin(t, context.Background(), c, 1000); err != nil {
+		t.Fatalf("Round: %v", err)
+	}
+
+	if len(system.queries()) == 0 {
+		t.Error("the system resolver received no query for the host name")
+	}
+	for _, q := range system.queries() {
+		if name := q.msg.Question[0].Name; name != "resolver.example." {
+			t.Errorf("the system resolver received a query for %s", name)
+		}
+	}
+}

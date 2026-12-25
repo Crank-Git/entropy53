@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Crank-Git/entropy53/chain"
+	"github.com/Crank-Git/entropy53/record"
 )
 
 // flight is one on-demand fetch that callers share (FR-upstream-12).
@@ -51,8 +52,7 @@ func (u *Upstreams) Round(ctx context.Context, c chain.Chain, n uint64) (chain.R
 	if r, ok := u.store.get(c.BeaconID, n); ok {
 		return r, Found
 	}
-	// Round 1 of a chained scheme has a previous signature of 32 bytes, so no record can hold the round (FR-record-8).
-	if n == 0 || n == 1 && c.PrevSigLen > 0 {
+	if record.CheckNumber(c, n) != nil {
 		return chain.Round{}, Unavailable
 	}
 	current, err := c.RoundAt(u.clock.Now())
