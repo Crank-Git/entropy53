@@ -68,7 +68,14 @@ func newHandler(cfg ZoneConfig, src Source) *handler {
 // The default function rejects some queries before the handler runs.
 // That path drops the OPT record, and it bypasses the limiter of the UDP rate.
 // A response (QR set) is still ignored.
+//
+// A query with more than one question is the exception. If the rest of such a packet does not parse,
+// the library repeats each question that it parsed, uncompressed and with no limit.
+// A rejection by the header gives a FORMERR answer of 12 octets, so a spoofed query gains nothing.
 func acceptQuery(dh dns.Header) dns.MsgAcceptAction {
+	if dh.Qdcount > 1 && dh.Bits>>15 == 0 {
+		return dns.MsgReject
+	}
 	switch a := dns.DefaultMsgAcceptFunc(dh); a {
 	case dns.MsgReject, dns.MsgRejectNotImplemented:
 		return dns.MsgAccept
