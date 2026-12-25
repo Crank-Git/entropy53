@@ -145,6 +145,8 @@ func (u *Upstreams) fetchPath(ctx context.Context, c chain.Chain, label string, 
 		r, err := u.get(ctx, base, c, label)
 		switch {
 		case errors.Is(err, errTooEarly):
+			// The next fetch starts at another upstream, so one upstream that always answers 425 cannot block each round.
+			u.moveStart(c.ChainHash, start, (idx+1)%len(u.upstreams))
 			return chain.Round{}, 0, NotPublished
 		case err != nil:
 			if ctx.Err() != nil {

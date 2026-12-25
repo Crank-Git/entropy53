@@ -245,6 +245,23 @@ func TestHTTP425ReturnsNotPublishedAndSendsNoSecondRequest(t *testing.T) {
 	}
 }
 
+// TestHTTP425MovesNextFetchToNextUpstream covers an upstream that answers 425 to each request.
+func TestHTTP425MovesNextFetchToNextUpstream(t *testing.T) {
+	v := vectorOf(t, "quicknet")
+	first := newFakeUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Requested future beacon", http.StatusTooEarly)
+	})
+	second := newFakeUpstream(t, serveRound(v))
+	u := NewUpstreams(Config{Upstreams: []string{first.url(), second.url()}})
+
+	u.fetchRound(context.Background(), chain.Quicknet, v.Round)
+	_, status := u.fetchRound(context.Background(), chain.Quicknet, v.Round)
+
+	if status != Found || first.hits.Load() != 1 || second.hits.Load() != 1 {
+		t.Errorf("status = %v, hits = %d, %d, want Found, 1, 1", status, first.hits.Load(), second.hits.Load())
+	}
+}
+
 func TestStatus404ForDueRoundReturnsUnavailable(t *testing.T) {
 	up := newFakeUpstream(t, func(w http.ResponseWriter, _ *http.Request) { http.NotFound(w, nil) })
 	u := NewUpstreams(Config{Upstreams: []string{up.url()}})
